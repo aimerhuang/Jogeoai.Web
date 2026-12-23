@@ -1,0 +1,188 @@
+/*
+ * 公开行业品牌榜页面样式：后端 Jogeoai.Api 直接输出 /rankings 下的 HTML（PublicRankingPageRenderer），只写结构和类名。
+ * 页面先引用博客样式表 /blog.css（导航、页脚、标题、按钮、行动卡片等 blog-* 类与基础样式），再引用本文件；
+ * 这里只写 ranking-* 类，不重复 blog-*，也不再输出基础样式（preflight）。
+ * 打包为固定文件名 dist/rankings.css（vite.config.ts），后端配置 PublicRanking:StylesheetUrl 引用它；开发服务器同时响应 /rankings.css。
+ * 颜色、圆角与字号只用 src/styles/theme.css 的设计令牌；字号只用 12 / 14 / 16 / 20 / 28 / 36px；数字 tabular-nums；
+ * 窄屏（375px）下排名表在卡片内横向滚动；当前期数、当前平台用浅橄榄底表示选中。
+ */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import '../styles/theme.css';
+
+/* 榜单页比文章页宽一些，容纳 5 列排名表；仍比列表页窄。 */
+.ranking-main > .blog-wrap {
+  max-width: 56rem;
+}
+
+/* ---------- 标题区 ---------- */
+.ranking-eyebrow {
+  @apply mt-6 text-sm text-muted-foreground tabular-nums;
+}
+.ranking-header .ranking-eyebrow + .blog-title {
+  @apply mt-2;
+}
+.ranking-lead {
+  @apply mt-4 max-w-2xl text-base leading-7 text-foreground/85;
+}
+.ranking-summary {
+  @apply mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground;
+}
+
+/* ---------- 本期信息 ---------- */
+.ranking-period {
+  @apply mt-10;
+}
+.ranking-facts {
+  @apply mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-3;
+}
+.ranking-facts > div {
+  @apply min-w-0 bg-card px-4 py-3;
+}
+.ranking-facts dt {
+  @apply text-xs text-muted-foreground;
+}
+.ranking-facts dd {
+  @apply mt-1 text-sm font-medium break-words text-foreground tabular-nums;
+}
+
+/* ---------- 期数切换与平台筛选（每项都是独立地址） ---------- */
+.ranking-filter {
+  @apply mt-6 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3;
+}
+.ranking-filter + .ranking-filter {
+  @apply mt-3;
+}
+.ranking-filter-label {
+  @apply shrink-0 text-xs font-medium text-muted-foreground sm:w-14;
+}
+.ranking-filter ul {
+  @apply flex min-w-0 flex-wrap gap-2;
+}
+/* 期数会逐周增多：单行横向滚动，不把页面撑高。 */
+.ranking-weeks ul {
+  @apply flex-nowrap overflow-x-auto pb-1;
+}
+.ranking-filter li {
+  @apply shrink-0;
+}
+.ranking-filter a {
+  @apply inline-flex h-9 items-center rounded-full border bg-card px-4 text-sm whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:border-foreground/30 hover:text-foreground;
+}
+.ranking-filter a[aria-current='page'] {
+  @apply border-primary/40 bg-primary-soft font-medium text-primary hover:border-primary/40 hover:text-primary;
+}
+
+/* ---------- 排名表 ---------- */
+.ranking-table-section {
+  @apply mt-10;
+}
+.ranking-scope-note {
+  @apply mt-2 text-sm text-muted-foreground tabular-nums;
+}
+.ranking-insufficient {
+  @apply mt-4 rounded-xl border border-dashed bg-card px-6 py-10 text-center text-sm leading-relaxed text-muted-foreground;
+}
+.ranking-table-wrap {
+  @apply mt-4 overflow-x-auto rounded-xl border bg-card;
+}
+.ranking-table {
+  @apply w-full min-w-[36rem] border-separate border-spacing-0 text-sm leading-6;
+}
+/* 表格标题与上方的小节标题重复，只留给读屏。 */
+.ranking-table caption {
+  @apply sr-only;
+}
+.ranking-table th,
+.ranking-table td {
+  @apply border-0 border-b px-4 py-3 text-left align-top;
+}
+.ranking-table thead th {
+  @apply bg-muted align-bottom text-xs font-semibold text-foreground;
+}
+.ranking-table tbody tr:last-child > * {
+  @apply border-b-0;
+}
+.ranking-table tbody tr:hover > * {
+  @apply bg-muted/50;
+}
+/* 第 3–5 列是数字：右对齐、等宽数字。 */
+.ranking-table thead th:nth-child(n + 3),
+.ranking-table tbody td:nth-child(n + 3) {
+  @apply text-right tabular-nums whitespace-nowrap;
+}
+.ranking-th-note {
+  @apply mt-0.5 block max-w-[12rem] text-xs leading-snug font-normal text-muted-foreground;
+}
+.ranking-table thead th:nth-child(n + 3) .ranking-th-note {
+  @apply ml-auto whitespace-normal;
+}
+/* 排名列很窄（单元格 w-16）：说明不换行，让这一列按说明撑开，否则会被挤成每行一两个字。 */
+.ranking-table thead th:first-child .ranking-th-note {
+  @apply whitespace-nowrap;
+}
+.ranking-rank {
+  @apply w-16 font-semibold text-foreground tabular-nums;
+}
+.ranking-brand {
+  @apply font-semibold text-foreground;
+}
+
+/* ---------- 「提升 AI 曝光」入口（blog-cta 的间距微调） ---------- */
+.ranking-cta {
+  @apply mt-12;
+}
+
+/* ---------- 方法说明 ---------- */
+.ranking-method {
+  @apply mt-14;
+}
+.ranking-method h3 {
+  @apply mt-8 text-base font-semibold text-foreground;
+}
+.ranking-method p {
+  @apply mt-2 text-sm leading-7 text-foreground/85;
+}
+.ranking-examples,
+.ranking-platform-samples {
+  @apply mt-2 list-disc space-y-1 pl-6 text-sm leading-7 text-foreground/85 tabular-nums;
+}
+.ranking-examples li::marker,
+.ranking-platform-samples li::marker {
+  @apply text-muted-foreground;
+}
+.ranking-definitions {
+  @apply mt-3 grid grid-cols-1 gap-x-6 gap-y-1 rounded-xl border bg-card p-5 text-sm leading-7 sm:grid-cols-[8rem_1fr] sm:gap-y-3;
+}
+.ranking-definitions dt {
+  @apply font-semibold text-foreground;
+}
+.ranking-definitions dd {
+  @apply mb-3 text-foreground/85 last:mb-0 sm:mb-0;
+}
+
+/* ---------- 申诉与更正 ---------- */
+.ranking-appeal {
+  @apply mt-12 rounded-xl border bg-card p-6;
+}
+.ranking-appeal p {
+  @apply mt-3 text-sm leading-7 text-foreground/85;
+}
+.ranking-appeal a {
+  @apply break-all text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary;
+}
+
+/* ---------- 多张榜单时的目录页 ---------- */
+.ranking-directory {
+  @apply mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2;
+}
+.ranking-directory-item {
+  @apply relative rounded-xl border bg-card p-5 transition-colors hover:border-foreground/25 sm:p-6;
+}
+.ranking-directory-item:hover .blog-card-title a {
+  @apply text-primary;
+}
+.ranking-directory-item .blog-meta {
+  @apply mt-2 text-xs;
+}

@@ -1,0 +1,319 @@
+/*
+ * 官网文章页样式：后端 Jogeoai.Api 直接输出 /blog、/blog/{slug} 的 HTML，只写结构和 blog-* 类名，样式全部在这里。
+ * 打包为固定文件名 dist/blog.css（vite.config.ts），后端配置 Blog:StylesheetUrl 引用它；开发服务器同时响应 /blog.css 与 /src/blog/blog.css。
+ * 与工作台共用 src/styles/theme.css 的设计令牌；source(none) 不扫描项目源码，只输出这里 @apply 用到的工具类。
+ * 版式参照知识库文章页：文章页顶部为「返回」按钮（由面包屑的上一级链接改写），大号粗体标题，正文 16px、行宽 ≤ 768px；
+ * 表格为圆角卡片、浅灰表头；列表页为双列卡片。字号只用 12 / 14 / 16 / 20 / 28 / 36px，无渐变、无重阴影。
+ */
+@import 'tailwindcss' source(none);
+@import '../styles/theme.css';
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    @apply scroll-pt-20;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+  a {
+    @apply outline-ring/50 focus-visible:outline-2 focus-visible:outline-offset-2;
+  }
+}
+
+.blog-body {
+  @apply flex min-h-screen flex-col;
+}
+.blog-skip {
+  @apply sr-only focus:not-sr-only focus:absolute focus:z-40 focus:bg-card focus:p-3;
+}
+.blog-wrap {
+  width: min(100% - 2.5rem, 72rem);
+  margin-inline: auto;
+}
+@media (min-width: 40rem) {
+  .blog-wrap {
+    width: min(100% - 4rem, 72rem);
+  }
+}
+/* 文章页行宽 ≤ 768px；列表页放宽到 1024px 以容纳双列卡片。 */
+.blog-main > .blog-wrap {
+  max-width: 48rem;
+}
+.blog-main:has(.blog-list-header) > .blog-wrap {
+  max-width: 64rem;
+}
+
+/* ---------- 页头（与首页一致：半透明白底、细分隔线、胶囊导航） ---------- */
+.blog-header {
+  @apply sticky top-0 z-30 border-b border-border/80 bg-card/90 backdrop-blur-md;
+}
+.blog-header-inner {
+  @apply flex min-h-16 items-center justify-between gap-4;
+}
+.blog-logo {
+  @apply inline-flex shrink-0 items-center gap-2.5 rounded-lg;
+}
+.blog-logo-mark {
+  @apply inline-flex size-7 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground;
+}
+.blog-logo-name {
+  @apply text-base font-semibold tracking-tight;
+}
+.blog-nav {
+  @apply flex items-center gap-1 sm:gap-2;
+}
+.blog-nav-link {
+  @apply inline-flex h-9 items-center rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:px-4;
+}
+.blog-nav-link[aria-current='page'] {
+  @apply bg-muted font-medium text-foreground;
+}
+.blog-nav-link[href='/login'] {
+  @apply border text-foreground hover:bg-card hover:border-foreground/30;
+}
+.blog-button {
+  @apply inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90;
+}
+.blog-nav .blog-button {
+  @apply ml-1;
+}
+
+/* ---------- 正文区 ---------- */
+.blog-main {
+  @apply flex-1 pt-10 pb-16 sm:pt-14 sm:pb-24;
+}
+.blog-breadcrumb {
+  @apply flex flex-wrap items-center gap-2 text-sm text-muted-foreground;
+}
+.blog-breadcrumb a {
+  @apply rounded-sm transition-colors hover:text-foreground;
+}
+
+/*
+ * 文章页：面包屑改写为「‹ 上一级」返回按钮（上一级是「文章」或所属分类），其余层级只对读屏可见。
+ * 完整面包屑仍在 HTML 与 JSON-LD 中，列表页保持普通面包屑。
+ */
+.blog-main:has(.blog-article) .blog-breadcrumb > :not(a:nth-last-of-type(1)) {
+  @apply sr-only;
+}
+.blog-main:has(.blog-article) .blog-breadcrumb > a:nth-last-of-type(1) {
+  @apply relative inline-flex min-h-9 items-center gap-3;
+}
+.blog-main:has(.blog-article) .blog-breadcrumb > a:nth-last-of-type(1)::before {
+  content: '';
+  @apply size-9 shrink-0 rounded-lg bg-muted transition-colors;
+}
+.blog-main:has(.blog-article) .blog-breadcrumb > a:nth-last-of-type(1):hover::before {
+  @apply bg-border;
+}
+.blog-main:has(.blog-article) .blog-breadcrumb > a:nth-last-of-type(1)::after {
+  content: '';
+  @apply absolute top-1/2 left-[0.95rem] size-2 -translate-y-1/2 rotate-45 border-b-2 border-l-2 border-foreground;
+}
+
+.blog-title {
+  @apply mt-6 text-figure leading-tight font-bold tracking-tight text-balance sm:text-4xl sm:leading-tight;
+}
+.blog-list-header p {
+  @apply mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground;
+}
+.blog-meta {
+  @apply mt-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground tabular-nums;
+}
+.blog-cover {
+  @apply mt-8 h-auto w-full rounded-xl border bg-card;
+}
+.blog-empty {
+  @apply mt-8 rounded-xl border border-dashed bg-card px-6 py-12 text-center text-sm text-muted-foreground;
+}
+.blog-not-found {
+  @apply py-6;
+}
+.blog-not-found .blog-empty {
+  @apply mt-4 border-0 bg-transparent p-0 text-left;
+}
+.blog-not-found .blog-button {
+  @apply mt-6;
+}
+
+/* 文章正文：后端 Markdown 渲染出的语义化 HTML（h2–h6、p、ul/ol、table、img、blockquote、pre/code）。 */
+.blog-prose {
+  @apply mt-10 text-base leading-8 break-words text-foreground/85;
+}
+.blog-prose > :first-child {
+  @apply mt-0;
+}
+.blog-prose h2 {
+  @apply mt-14 mb-5 text-xl leading-snug font-bold tracking-tight text-foreground;
+}
+.blog-prose h3,
+.blog-prose h4,
+.blog-prose h5,
+.blog-prose h6 {
+  @apply mt-10 mb-3 text-base font-semibold text-foreground;
+}
+.blog-prose p {
+  @apply my-5;
+}
+.blog-prose ul,
+.blog-prose ol {
+  @apply my-5 space-y-2 pl-6;
+}
+.blog-prose ul {
+  @apply list-disc;
+}
+.blog-prose ol {
+  @apply list-decimal;
+}
+.blog-prose li::marker {
+  @apply text-muted-foreground;
+}
+.blog-prose a {
+  @apply text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary;
+}
+.blog-prose strong {
+  @apply font-semibold text-foreground;
+}
+.blog-prose img {
+  @apply my-8 h-auto max-w-full rounded-xl border;
+}
+.blog-prose blockquote {
+  @apply my-6 rounded-r-lg border-l-2 border-primary/40 bg-muted px-5 py-3 text-muted-foreground;
+}
+.blog-prose blockquote p {
+  @apply my-2;
+}
+.blog-prose code {
+  @apply rounded-sm bg-muted px-1.5 py-0.5 font-mono text-sm text-foreground;
+}
+.blog-prose pre {
+  @apply my-6 overflow-x-auto rounded-xl border bg-muted p-4 text-sm leading-6;
+}
+.blog-prose pre code {
+  @apply bg-transparent p-0;
+}
+/* 表格：圆角卡片 + 浅灰表头，只有横向分隔线。窄屏改为块级以便横向滚动。 */
+.blog-prose table {
+  @apply my-8 w-full border-separate border-spacing-0 overflow-hidden rounded-xl border bg-card text-sm leading-6;
+}
+.blog-prose th,
+.blog-prose td {
+  @apply border-0 border-b px-5 py-4 text-left align-top;
+}
+.blog-prose tr:last-child > td {
+  @apply border-b-0;
+}
+.blog-prose th {
+  @apply bg-muted font-semibold text-foreground;
+}
+.blog-prose td:first-child {
+  @apply font-semibold text-foreground;
+}
+@media (max-width: 40rem) {
+  .blog-prose table {
+    @apply block overflow-x-auto;
+  }
+  .blog-prose th,
+  .blog-prose td {
+    @apply min-w-32 px-4 py-3;
+  }
+}
+.blog-prose hr {
+  @apply my-12;
+}
+
+/* ---------- 行动卡片与文章列表 ---------- */
+.blog-cta {
+  @apply mt-16 flex flex-col items-start gap-4 rounded-xl border bg-card p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8;
+}
+.blog-cta-title {
+  @apply text-xl font-bold tracking-tight;
+}
+.blog-recent {
+  @apply mt-16;
+}
+.blog-section-title {
+  @apply text-xl font-bold tracking-tight;
+}
+.blog-list-header {
+  @apply mb-2;
+}
+
+/* 分类导航：胶囊标签。 */
+.blog-categories {
+  @apply mt-8;
+}
+.blog-categories ul {
+  @apply flex flex-wrap gap-2;
+}
+.blog-categories a {
+  @apply inline-flex h-9 items-center rounded-full border bg-card px-4 text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground;
+}
+
+.blog-list {
+  @apply mt-8 grid grid-cols-1 gap-4;
+}
+.blog-main:has(.blog-list-header) .blog-list {
+  @apply sm:grid-cols-2 sm:gap-5;
+}
+.blog-card {
+  @apply relative flex flex-col overflow-hidden rounded-xl border bg-card transition-colors hover:border-foreground/25;
+}
+.blog-card-cover img {
+  @apply aspect-[16/9] h-auto w-full border-b object-cover;
+}
+.blog-card-body {
+  @apply flex flex-1 flex-col p-5 sm:p-6;
+}
+.blog-card-title {
+  @apply text-base leading-snug font-semibold;
+}
+/* 整张卡片可点击：标题链接的伪元素铺满卡片。 */
+.blog-card-title a::after {
+  content: '';
+  @apply absolute inset-0 rounded-xl;
+}
+.blog-card:hover .blog-card-title a {
+  @apply text-primary;
+}
+.blog-card-summary {
+  @apply mt-2 line-clamp-3 text-sm leading-relaxed text-muted-foreground;
+}
+.blog-card .blog-meta {
+  @apply mt-auto pt-4 text-xs;
+}
+.blog-pagination {
+  @apply mt-10 flex items-center justify-between gap-4 text-sm;
+}
+.blog-pagination a {
+  @apply inline-flex h-9 items-center rounded-full border bg-card px-4 text-foreground transition-colors hover:border-foreground/30;
+}
+.blog-pagination a[rel='next'] {
+  @apply ml-auto;
+}
+.blog-pagination-status {
+  @apply text-xs text-muted-foreground tabular-nums;
+}
+
+/* ---------- 页脚（与首页一致） ---------- */
+.blog-footer {
+  @apply border-t bg-card;
+}
+.blog-footer-top {
+  @apply flex flex-col justify-between gap-8 py-10 sm:flex-row sm:items-start;
+}
+.blog-footer-tagline {
+  @apply mt-2.5 max-w-xs text-xs leading-relaxed text-muted-foreground;
+}
+.blog-footer-nav {
+  @apply flex flex-wrap gap-x-8 gap-y-3 text-sm text-muted-foreground;
+}
+.blog-footer-nav a {
+  @apply hover:text-foreground;
+}
+.blog-footer-bottom {
+  @apply border-t py-6 text-xs text-muted-foreground;
+}

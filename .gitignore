@@ -1,0 +1,39 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Local environment (the two examples hold no secrets)
+.env
+.env.*
+!.env.example
+!.env.smoke
+
+# Local tooling and test output
+.claude/
+.vitest/
+coverage
+*.tsbuildinfo
+
+# Holds the real configuration of customer brands; stays on the development machine
+docs/prd-brand-monitoring-config-hydration.md

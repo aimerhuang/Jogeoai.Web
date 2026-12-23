@@ -1,0 +1,90 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn-vue/tailwind.css';
+
+/* 主题变量集中在 ./styles/theme.css（与 src/blog/blog.css 共用）。 */
+@import './styles/theme.css';
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    @apply font-sans;
+  }
+}
+
+.home-wrap {
+  width: min(100% - 2.5rem, 72rem);
+  margin-inline: auto;
+}
+@media (min-width: 40rem) {
+  .home-wrap {
+    width: min(100% - 4rem, 72rem);
+  }
+}
+
+/*
+ * 首页 Hero 平台名的流动炫光（参照站同款）：多色渐变裁切到文字，再叠一道高光扫过。
+ * 这是首页唯一的装饰性渐变，色值只在这里定义；「减少动态效果」下保留静态配色、不流动。
+ */
+.hero-shimmer {
+  --shimmer-1: oklch(0.7 0.13 215);
+  --shimmer-2: oklch(0.68 0.17 350);
+  --shimmer-3: oklch(0.74 0.15 55);
+  --shimmer-4: oklch(0.6 0.17 295);
+  --shimmer-glint: oklch(1 0 0 / 0.85);
+  color: transparent;
+  background-image:
+    linear-gradient(105deg, transparent 40%, var(--shimmer-glint) 50%, transparent 60%),
+    linear-gradient(
+      90deg,
+      var(--shimmer-1),
+      var(--shimmer-2),
+      var(--shimmer-3),
+      var(--shimmer-4),
+      var(--shimmer-1),
+      var(--shimmer-2),
+      var(--shimmer-3),
+      var(--shimmer-4),
+      var(--shimmer-1)
+    );
+  background-size:
+    250% 100%,
+    200% 100%;
+  background-repeat: no-repeat, repeat-x;
+  background-position:
+    150% 0,
+    0 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: hero-shimmer 4s linear infinite;
+}
+
+@keyframes hero-shimmer {
+  0% {
+    background-position:
+      150% 0,
+      0 0;
+  }
+  45% {
+    background-position:
+      -50% 0,
+      -45% 0;
+  }
+  100% {
+    background-position:
+      -50% 0,
+      -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-shimmer {
+    animation: none;
+    background-position:
+      200% 0,
+      0 0;
+  }
+}
