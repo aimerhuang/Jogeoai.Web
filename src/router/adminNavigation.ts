@@ -2,6 +2,7 @@ import {
   Activity,
   Building2,
   Cpu,
+  CreditCard,
   FileText,
   Globe,
   KeyRound,
@@ -21,6 +22,7 @@ export const adminNavigation = [
     title: '运营',
     items: [
       { name: 'AdminPlanCodes', path: '/admin/plan-codes', title: '兑换码管理', icon: Ticket },
+      { name: 'AdminPlans', path: '/admin/plans', title: '套餐配置', icon: CreditCard },
       { name: 'AdminDevices', path: '/admin/devices', title: '设备管理', icon: MonitorSmartphone },
       { name: 'AdminModelConfig', path: '/admin/models', title: '模型配置', icon: Cpu },
       { name: 'AdminArticles', path: '/admin/articles', title: '文章管理', icon: FileText },

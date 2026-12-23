@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, RefreshCw, Ticket } from 'lucide-vue-next'
+import { ChevronRight, RefreshCw, Ticket } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatDate } from '@/utils/format'
 import CreditRing from '@/components/common/CreditRing.vue'
 import PlanCard from './components/PlanCard.vue'
-import PlanComparisonTable from './components/PlanComparisonTable.vue'
 import ReferralCard from './components/ReferralCard.vue'
 import { formatCredits } from './logic'
 import { useSubscriptionPage } from './useSubscriptionPage'
 
 const page = useSubscriptionPage()
-const { store, current, currentCode, cards, allPlans, progress, expanded, referralVisible } = page
+const { store, current, cards, progress, referralVisible } = page
 const bindScroller = (el: unknown) => {
   page.scroller.value = el instanceof HTMLElement ? el : null
 }
@@ -138,19 +137,6 @@ const bindScroller = (el: unknown) => {
       >
         <ChevronRight class="size-5" />
       </button>
-    </section>
-
-    <section class="space-y-3">
-      <button
-        type="button"
-        class="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
-      >
-        {{ expanded ? '收起全部套餐' : '查看全部套餐' }}
-        <ChevronDown class="size-4 transition-transform" :class="expanded && 'rotate-180'" />
-      </button>
-      <PlanComparisonTable v-if="expanded" :plans="allPlans" :current-code="currentCode" />
     </section>
 
     <p class="text-xs text-muted-foreground">

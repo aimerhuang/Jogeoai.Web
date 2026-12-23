@@ -836,6 +836,48 @@ function referrals(path, url) {
   return ok({ items, nextCursor: start + limit < referralItems.length ? String(start + limit) : null })
 }
 
+const decimalsWithin = (value, digits) => Number(value.toFixed(digits)) === value
+/** PUT /admin/plans/{code}：只支持金额与积分；省略的字段不变，pricing 整体替换，校验与 plan.update 审计同后端。 */
+function updatePlan(code, body = {}) {
+  const invalidReason = reasonInvalid(body)
+  if (invalidReason) return invalidReason
+  const invalid = (message) => fail(400, 'INVALID_PLAN', message)
+  const credits = body.monthlyCredits
+  if (credits != null && !(credits >= 0 && credits <= 100_000_000))
+    return invalid('积分额度必须在 0–100,000,000。')
+  const price = body.pricing?.monthlyPrice
+  if (price != null && !(price >= 0 && price <= 1_000_000 && decimalsWithin(price, 2)))
+    return invalid('月付价格必须在 0–1,000,000，最多两位小数。')
+  for (const discount of [body.pricing?.quarterlyDiscount, body.pricing?.yearlyDiscount])
+    if (discount != null && !(discount > 0 && discount <= 1 && decimalsWithin(discount, 3)))
+      return invalid('折扣必须大于 0 且不超过 1，最多三位小数。')
+  const plan = planByCode(code)
+  if (!plan) return fail(404, 'PLAN_NOT_FOUND', '套餐不存在。')
+  const fields = () => ({ monthlyCredits: plan.monthlyCredits, ...plan.pricing })
+  const before = fields()
+  if (credits != null) plan.monthlyCredits = credits
+  if (body.pricing)
+    plan.pricing = {
+      monthlyPrice: price ?? null,
+      quarterlyDiscount: body.pricing.quarterlyDiscount ?? null,
+      yearlyDiscount: body.pricing.yearlyDiscount ?? null,
+    }
+  const after = fields()
+  const changed = Object.keys(before).filter((key) => before[key] !== after[key])
+  const pick = (source) => Object.fromEntries(changed.map((key) => [key, source[key]]))
+  if (changed.length)
+    pushAudit({
+      actor: adminActor,
+      action: 'plan.update',
+      targetType: 'plan',
+      targetId: code,
+      reason: reasonOf(body),
+      before: pick(before),
+      after: pick(after),
+    })
+  return ok({ ...plan, isCurrent: false })
+}
+
 /** 返回 { status, body } 或 null（不属于本夹具的路径）。 */
 export function handleSubscription(method, path, url, body) {
   seedBatches()
@@ -844,6 +886,8 @@ export function handleSubscription(method, path, url, body) {
   if (path === '/plans' && method === 'GET') return ok(plansView())
   if (path === '/subscription' && method === 'GET') return ok(subscriptionView())
   if (path === '/subscription/redeem' && method === 'POST') return redeem(body)
+  const planPath = /^\/admin\/plans\/([^/]+)$/.exec(path)
+  if (planPath && method === 'PUT') return requireAdmin() ?? updatePlan(planPath[1], body)
   if (path === '/admin/plan-codes/batches' && method === 'POST')
     return requireAdmin() ?? createBatch(body)
   if (path === '/admin/plan-codes' && method === 'GET') return requireAdmin() ?? listCodes(url)

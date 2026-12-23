@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parse } from '@vue/compiler-sfc'
-import { ENGINES } from '@/views/Subscription/logic'
+import { planEngines } from '@/views/Subscription/logic'
 
 const source = readFileSync(
   new URL('../src/components/common/ModelMark.vue', import.meta.url),
@@ -62,7 +62,9 @@ describe('ModelMark', () => {
   })
 
   it('套餐卡片引擎使用后端引擎代码，均有 logo', () => {
-    for (const { key } of ENGINES) {
+    const engines = planEngines({ code: 'pro' })
+    expect(engines.length).toBeGreaterThan(0)
+    for (const { key } of engines) {
       const code = key.startsWith('google-') ? 'google' : key
       expect(logoFileName(code), key).toBeDefined()
     }

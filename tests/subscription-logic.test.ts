@@ -222,7 +222,7 @@ describe('套餐目录与卡片', () => {
     ])
     expect(limitRows(basic).every((row) => !('usageText' in row))).toBe(true)
   })
-  it('卡片模板不绑定用量与积分进度，对比表使用目录上限', () => {
+  it('卡片模板不绑定用量与积分进度，页面没有全部套餐对比表', () => {
     const card = readFileSync(
       new URL('../src/views/Subscription/components/PlanCard.vue', import.meta.url),
       'utf8',
@@ -231,14 +231,12 @@ describe('套餐目录与卡片', () => {
     expect(card).not.toContain('usageText')
     expect(card).not.toContain('periodProgress')
     expect(card).not.toContain('CreditRing')
-    const table = readFileSync(
-      new URL('../src/views/Subscription/components/PlanComparisonTable.vue', import.meta.url),
+    // 套餐页不再提供「查看全部套餐」对比表（2026-12-23）。
+    const page = readFileSync(
+      new URL('../src/views/Subscription/index.vue', import.meta.url),
       'utf8',
     )
-    expect(table).toContain('formatLimit(plan.limits.maxBrands)')
-    expect(table).toContain('formatLimit(plan.limits.maxMembers)')
-    expect(table).toContain('planModelScope(plan).label')
-    expect(table).not.toContain('usage.brands')
+    expect(page).not.toContain('全部套餐')
   })
 })
 

@@ -11,7 +11,6 @@ export function useSubscriptionPage() {
   const store = useSubscriptionStore()
   const user = useUserStore()
   const router = useRouter()
-  const expanded = ref(false)
   const scroller = ref<HTMLElement | null>(null)
   /**
    * 采集目标目录中的引擎代码，用于套餐卡片的引擎图标（后台在全系统停用的模型不再显示）。
@@ -45,8 +44,6 @@ export function useSubscriptionPage() {
   const currentCode = computed(() => store.current?.plan.code ?? null)
   /** 套餐卡片：体验版、基础版、专业版等启用中的套餐；当前订阅的停用套餐也保留。 */
   const cards = computed(() => planOrder(store.plans, currentCode.value))
-  /** 对比表与卡片同一组套餐。 */
-  const allPlans = cards
   const progress = computed(() => periodProgress(store.current))
   /** 邀请好友卡片：任意套餐的 owner / admin 都显示（2026-12-14 规则修订：奖励不限次数、不限套餐）。 */
   const referralVisible = computed(() => store.canRedeem)
@@ -66,13 +63,10 @@ export function useSubscriptionPage() {
     store,
     catalogEngines,
     current,
-    currentCode,
     cards,
-    allPlans,
     progress,
     referralVisible,
     state,
-    expanded,
     scroller,
     scrollBy,
     upgrade,

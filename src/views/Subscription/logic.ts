@@ -24,7 +24,7 @@ export function formatCredits(value: unknown): string {
 }
 
 /**
- * 套餐卡片与对比表：按 sortOrder 升序，含体验版；停用的套餐（如入门版、标准版）不再展示，
+ * 套餐卡片：按 sortOrder 升序，含体验版；停用的套餐（如入门版、标准版）不再展示，
  * 但当前团队仍订阅它时保留，避免当前套餐从页面上消失。
  */
 export function planOrder(plans: SubscriptionPlan[], currentCode: string | null = null): SubscriptionPlan[] {

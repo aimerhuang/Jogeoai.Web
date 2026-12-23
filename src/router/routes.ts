@@ -397,6 +397,12 @@ export const routes: RouteRecordRaw[] = [
             meta: { title: '兑换码管理', description: '系统管理员生成、查询与作废套餐卡密' },
           },
           {
+            path: 'plans',
+            name: 'AdminPlans',
+            component: () => import('@/views/Admin/Plans/index.vue'),
+            meta: { title: '套餐配置', description: '系统管理员修改付费套餐的金额与积分额度' },
+          },
+          {
             path: 'citation-domains',
             name: 'AdminCitationDomains',
             component: () => import('@/views/Admin/CitationDomains/index.vue'),

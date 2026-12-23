@@ -9,6 +9,7 @@ it('后台管理默认打开兑换码管理，所有运营入口继承系统管�
   expect(ADMIN_ENTRY_FALLBACK).toBe('/overview')
   expect(adminNavigation.flatMap((group) => group.items.map((item) => item.name))).toEqual([
     'AdminPlanCodes',
+    'AdminPlans',
     'AdminDevices',
     'AdminModelConfig',
     'AdminArticles',
