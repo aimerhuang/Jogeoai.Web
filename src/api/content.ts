@@ -27,8 +27,6 @@ export type ArticleRecommendedChannelList = Schema<'ArticleRecommendedChannelLis
 export type ArticleMonitorStatus = Schema<'ArticleMonitorStatus'>
 export type ArticleStatus = Schema<'ArticleStatus'>
 export type ArticleSourceKind = Schema<'ArticleSourceKind'>
-export type ArticleMonitoringBilling = Schema<'ArticleMonitoringBillingView'>
-export type ArticleMonitoringRound = Schema<'ArticleMonitoringRoundView'>
 export type ArticleStudioPrepare = Schema<'ArticleStudioPrepareView'>
 export type ArticleStudioGenerationRequest = Schema<'ArticleStudioGenerationRequest'>
 export type ArticleStudioGenerationAccepted = Schema<'ArticleStudioGenerationAccepted'>
@@ -117,6 +115,19 @@ export const contentApi = {
   /** 当前版本标题 + Markdown 正文（text/markdown 文件）。 */
   exportMarkdown: (siteId: string, articleId: string) =>
     request.get<Blob>(`${article(siteId, articleId)}/export`, { responseType: 'blob' }),
+  /** 当前版本导出为 Word 文档；平台图片嵌入文档，外链图片降级为链接文字。 */
+  exportDocx: (siteId: string, articleId: string) =>
+    request.get<Blob>(`${article(siteId, articleId)}/export`, {
+      params: { format: 'docx' },
+      responseType: 'blob',
+    }),
+
+  /** 上传正文图片（PNG / JPEG / WebP / GIF，≤ 5 MB）；返回的 url 可直接写入 Markdown。 */
+  uploadImage: (siteId: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request.post<Schema<'ContentImageUploadResult'>>(`${site(siteId)}/content/images`, form)
+  },
 
   generationOptions: (siteId: string, signal?: AbortSignal) =>
     request.get<ArticleGenerationOptions>(`${site(siteId)}/article-generation/options`, {
@@ -189,9 +200,6 @@ export const contentApi = {
       { signal },
     ),
 
-  /** 链接追踪计费摘要（单价、可计费链接数、今日轮次、最近 7 轮）；viewer 返回 403。 */
-  monitoringBilling: (siteId: string, signal?: AbortSignal) =>
-    request.get<ArticleMonitoringBilling>(`${site(siteId)}/article-monitoring/billing`, { signal }),
   importPreview: (siteId: string, urls: string[]) =>
     request.post<Schema<'ArticleImportPreviewView'>>(
       `${site(siteId)}/article-imports/preview`,

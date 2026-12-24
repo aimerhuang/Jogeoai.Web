@@ -19705,84 +19705,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/sites/{siteId}/article-monitoring/billing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 读取文章链接追踪的计费摘要：单价、当前可计费链接数、下一轮预计消耗、可用积分、今日轮次与最近 7 轮。
-         * @description 每条追踪中的有效发布链接按品牌本地自然日计费一次（10 积分）；开轮时预占，次日结算；余额不足时当天跳过（skipCode=CREDIT_INSUFFICIENT）并次日重试。
-         *     当天新开启追踪的链接从次日起计费。viewer 角色返回 403 CONTENT_FORBIDDEN。
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description 品牌工作区标识。 */
-                    siteId: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ArticleMonitoringBillingView"];
-                        "text/json": components["schemas"]["ArticleMonitoringBillingView"];
-                        "text/plain": components["schemas"]["ArticleMonitoringBillingView"];
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
-                    };
-                };
-                /** @description Not Found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/sites/{siteId}/article-monitoring/domain-rankings": {
         parameters: {
             query?: never;
@@ -21930,7 +21852,7 @@ export interface paths {
         put?: never;
         /**
          * 标记 URL 为自有：已有有效发布链接时不变（unchanged）；只有已停用链接时恢复为有效、所属文章已归档则一并恢复（reactivated）；都没有时新建一篇导入文章与有效发布链接（created）。
-         * @description 新建的导入文章出现在内容管理列表，追踪默认开启并进入文章监控计费口径（与「导入链接」相同）；不抓取网页、不消耗积分。
+         * @description 新建的导入文章出现在内容管理列表，追踪默认开启（与「导入链接」相同）；不抓取网页、不消耗积分。
          *     标记后不会回算历史「我的引用次数」：只统计登记之后的引用。官网 / 外部归属沿用服务端按品牌域名计算的规则。
          *     非法 URL 返回 400 INVALID_SOURCE_URL；只读成员返回 403 CONTENT_FORBIDDEN；品牌不存在返回 404。
          */
@@ -25682,7 +25604,7 @@ export interface paths {
         put?: never;
         /**
          * 确认导入：按同一规则重新校验后，只写入 ok（新建）与 reactivate（恢复）行，必须带 Idempotency-Key 请求头。
-         * @description 新建的信源是「手动导入」文章（published_import）加一条有效发布链接，追踪默认开启（进入文章监控计费口径），不抓取网页、不消耗积分。
+         * @description 新建的信源是「手动导入」文章（published_import）加一条有效发布链接，追踪默认开启，不抓取网页、不消耗积分。
          *     未填标题时先用规范化链接占位，后台稍后读取网页标题。填写发布日期时，链接发布时间记为站点时区当天 00:00，
          *     引用统计从发布日期开始回算，但最早不超过导入前 30 天（历史引用只计入统计，不补收追踪费）；不填日期时从导入时刻开始统计。
          *     确认时已是信源的行记为 skipped。行内容与预览不一致（requestHash 不匹配）返回 409 IMPORT_PREVIEW_STALE；
@@ -33146,36 +33068,6 @@ export interface components {
              */
             timeoutSeconds?: null | number | string;
         };
-        /** @description 品牌文章链接监控的计费摘要。 */
-        ArticleMonitoringBillingView: {
-            /**
-             * Format: double
-             * @description 团队当前可用积分。
-             */
-            availableCredits: number | string;
-            /**
-             * Format: int32
-             * @description 当前可计费链接数：追踪中文章下未停用的发布链接。
-             */
-            billableLinkCount: number | string;
-            /**
-             * Format: double
-             * @description 按当前可计费链接数估算的下一轮积分。
-             */
-            nextEstimate: number | string;
-            /** @description 最近 7 轮（含今日），按日期倒序。 */
-            recentRounds: components["schemas"]["ArticleMonitoringRoundView"][];
-            /** @description 轮次使用的品牌时区。 */
-            timeZone: string;
-            today: null | components["schemas"]["ArticleMonitoringRoundView"];
-            /** @description 今日轮次状态；尚未开轮为 none。 */
-            todayStatus: string;
-            /**
-             * Format: double
-             * @description 每条链接每日积分单价。
-             */
-            unitPrice: number | string;
-        };
         /** @description 文章监控证据行。 */
         ArticleMonitoringEvidenceView: {
             /**
@@ -33226,62 +33118,6 @@ export interface components {
             title: null | string;
             /** @description 接口字段。 */
             url: string;
-        };
-        /** @description 某一轮（品牌本地自然日）链接监控计费。 */
-        ArticleMonitoringRoundView: {
-            /**
-             * Format: double
-             * @description 已结算积分。
-             */
-            capturedCredits: number | string;
-            /**
-             * Format: date-time
-             * @description 开轮时间（UTC）。
-             */
-            createdAt: string;
-            /**
-             * Format: double
-             * @description 预计积分。
-             */
-            estimatedCredits: number | string;
-            /**
-             * Format: double
-             * @description 仍在预留中的积分。
-             */
-            heldCredits: number | string;
-            /**
-             * Format: int32
-             * @description 开轮时的可计费链接数。
-             */
-            linkCount: number | string;
-            /**
-             * Format: date
-             * @description 品牌时区自然日。
-             */
-            localDate: string;
-            /**
-             * Format: double
-             * @description 已释放积分。
-             */
-            releasedCredits: number | string;
-            /**
-             * Format: uuid
-             * @description 轮次标识。
-             */
-            roundId: string;
-            /**
-             * Format: date-time
-             * @description 结算时间（UTC）；未结算为空。
-             */
-            settledAt: null | string;
-            /** @description 跳过原因码（如 CREDIT_INSUFFICIENT）；未跳过为空。 */
-            skipCode: null | string;
-            /** @description 跳过说明；未跳过为空。 */
-            skipMessage: null | string;
-            /** @description 轮次状态：held（已预占）、captured（已结算）、released（已释放）、skipped（已跳过）。 */
-            status: string;
-            /** @description 轮次使用的 IANA 时区。 */
-            timeZone: string;
         };
         /** @description 文章监控汇总。 */
         ArticleMonitoringSummaryView: {

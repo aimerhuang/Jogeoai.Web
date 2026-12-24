@@ -14,8 +14,7 @@
 //   CONTENT_FIXTURE_NO_SAMPLES=1           品牌没有合格回答：引用汇总 NO_ELIGIBLE_CHECKS、域名排行空榜
 //   CONTENT_FIXTURE_EMPTY=1                不预置文章（「还没有文章」空态）
 //   CONTENT_FIXTURE_SNAPSHOT_TTL_SECONDS=n 域名排行 / 引用汇总快照有效期（默认 900）
-//   CONTENT_FIXTURE_BILLING=none|held|captured|skipped|legacy  「追踪计费」今日轮次状态（默认 held；legacy 时 billing 路由 404 模拟旧 API）
-//   CONTENT_FIXTURE_ROLE=viewer|member    viewer：billing 与全部文章写操作（编辑、归档/恢复、追踪、登记/停用链接、导入、生成、取消）
+//   CONTENT_FIXTURE_ROLE=viewer|member    viewer：全部文章写操作（编辑、归档/恢复、追踪、登记/停用链接、导入、生成、取消）
 //                                         返回 403 CONTENT_FORBIDDEN（后端 RequireWriter）；member：只能修改自己创建的文章
 //                                         （RequireArticleWriterAsync）。未设置时沿用 SUBSCRIPTION_FIXTURE_ROLE（会话角色），
 //                                         因此 SUBSCRIPTION_FIXTURE_ROLE=viewer 一个变量即得到前后端一致的 viewer 场景。
@@ -38,6 +37,7 @@
 //   CONTENT_FIXTURE_ROLE=viewer 时 prepare 不返回 knowledge、提交返回 403；NO_PROVIDER / CREDITS / NO_SAMPLES 同样作用于 studio；
 //   提问含「失败」时阶段 6 失败并释放积分；预置已完成稿件的任务 d7000000-0000-4000-8000-000000000001（首个启用提问）。
 import { createHash, randomUUID } from 'node:crypto'
+import { filePart, IMAGE_TYPES } from './blog-fixture.mjs'
 
 const SITE_PATH = '/sites/brand-a'
 const SITE_ID = 'brand-a'
@@ -68,9 +68,6 @@ if (env.CONTENT_FIXTURE_LEGACY_STRATEGIES !== '1') STRATEGIES.splice(1, 0, 'prod
 const NO_SAMPLES = env.CONTENT_FIXTURE_NO_SAMPLES === '1'
 const EMPTY = env.CONTENT_FIXTURE_EMPTY === '1'
 const INITIAL_CREDITS = env.CONTENT_FIXTURE_CREDITS ? Number(env.CONTENT_FIXTURE_CREDITS) : 890
-/** 今日追踪计费轮次状态：none / held（默认）/ captured / skipped；legacy 时 billing 路由返回 404（模拟旧 API）。 */
-const BILLING_STATUS = env.CONTENT_FIXTURE_BILLING || 'held'
-const LINK_UNIT_PRICE = 10
 const SNAPSHOT_TTL = (Number(env.CONTENT_FIXTURE_SNAPSHOT_TTL_SECONDS) || 900) * 1000
 const CLAIM_DELAY = FAST ? 400 : 3000
 const RESOLVE_DELAY = FAST ? 1500 : 12000
@@ -2053,10 +2050,26 @@ function disablePublicationLink(article, linkId) {
   return ok(linkView(link))
 }
 
-function exportArticle(id) {
+function exportArticle(id, params) {
   const article = articles.get(id)
   const current = article && currentVersion(article)
   if (!current) return notFound()
+  const format = params.get('format') ?? 'markdown'
+  if (format !== 'markdown' && format !== 'docx')
+    fail(400, 'INVALID_EXPORT_FORMAT', '导出格式只支持 markdown 或 docx。')
+  if (format === 'docx') {
+    const file = `article-${id.replace(/-/g, '')}.docx`
+    // 占位内容：只核对请求、类型与文件名，不是可打开的 Word 文档（真实文件由后端 ArticleDocxExporter 生成）。
+    return {
+      status: 200,
+      raw: true,
+      body: Buffer.from(`fixture placeholder docx: ${current.title}\n`, 'utf8'),
+      headers: {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'Content-Disposition': `attachment; filename=${file}; filename*=UTF-8''${file}`,
+      },
+    }
+  }
   const name = `article-${id.replace(/-/g, '')}.md`
   return {
     status: 200,
@@ -4385,67 +4398,6 @@ function patchTag(tagId, body) {
   return ok({ ...tag })
 }
 
-// ---------- 追踪计费（027）：可计费链接 = 追踪中且未归档文章下未停用的链接；今日轮次按环境变量模拟 ----------
-
-function billableLinks() {
-  return links.filter((link) => {
-    const article = articles.get(link.articleId)
-    return (
-      link.status === 'active' &&
-      article &&
-      article.status === 'active' &&
-      article.monitorStatus === 'active'
-    )
-  })
-}
-function monitoringBilling(headers) {
-  if (BILLING_STATUS === 'legacy') return noRoute()
-  if (fixtureRole(headers) === 'viewer')
-    fail(403, 'CONTENT_FORBIDDEN', '当前角色无权修改文章内容。')
-  const count = billableLinks().length
-  const estimate = count * LINK_UNIT_PRICE
-  const todayDate = localDate(Date.now())
-  const round = (status, extra = {}) => ({
-    roundId: seedId('e6000000', 1),
-    localDate: todayDate,
-    timeZone: TIME_ZONE,
-    status,
-    linkCount: count,
-    estimatedCredits: estimate,
-    heldCredits: status === 'held' ? estimate : 0,
-    capturedCredits: status === 'captured' ? estimate : 0,
-    releasedCredits: 0,
-    skipCode: null,
-    skipMessage: null,
-    createdAt: iso(dayStart(localDay(Date.now())) + 5 * MIN),
-    settledAt: status === 'captured' ? iso(Date.now()) : null,
-    ...extra,
-  })
-  const yesterday = {
-    ...round('captured'),
-    roundId: seedId('e6000000', 2),
-    localDate: localDate(Date.now() - DAY),
-  }
-  let today = null
-  if (BILLING_STATUS === 'held') today = round('held')
-  else if (BILLING_STATUS === 'captured') today = round('captured')
-  else if (BILLING_STATUS === 'skipped')
-    today = round('skipped', {
-      skipCode: 'CREDIT_INSUFFICIENT',
-      skipMessage: `本轮预计需要 ${estimate} 积分，当前可用 ${credit.availableCredits} 积分；今日已跳过，次日重试。`,
-    })
-  return ok({
-    unitPrice: LINK_UNIT_PRICE,
-    billableLinkCount: count,
-    nextEstimate: estimate,
-    availableCredits: credit.availableCredits,
-    timeZone: TIME_ZONE,
-    todayStatus: today ? today.status : 'none',
-    today,
-    recentRounds: [today, yesterday].filter(Boolean),
-  })
-}
-
 // ---------- 路由 ----------
 
 // ---------- 文章创作（ArticleStudioController + ArticleStudioService + ContentStore.Studio） ----------
@@ -5011,9 +4963,10 @@ function route(method, path, url, body, headers) {
       return addPublicationLink(writable(), body)
     if (action === 'publication-links' && linkId !== undefined && method === 'PATCH')
       return disablePublicationLink(writable(), linkId)
-    if (action === 'export' && method === 'GET') return exportArticle(articleId)
+    if (action === 'export' && method === 'GET') return exportArticle(articleId, params)
     return null
   }
+  if (rest === '/content/images' && method === 'POST') return uploadContentImage(body, headers)
   const studio = studioRoute(method, rest, params, body, headers)
   if (studio) return studio
   if (rest === '/article-generation/options' && method === 'GET') return ok(options())
@@ -5055,7 +5008,6 @@ function route(method, path, url, body, headers) {
     return ok(domainRankings(params))
   if (rest === '/article-monitoring/recommended-channels' && method === 'GET')
     return ok(recommendedChannels(params))
-  if (rest === '/article-monitoring/billing' && method === 'GET') return monitoringBilling(headers)
   if (rest === '/analytics/citation-domain-summary/evidence' && method === 'GET')
     return domainEvidence(params)
   if (rest === '/analytics/citation-domain-summary/domain-detail' && method === 'GET')
@@ -5089,6 +5041,30 @@ function route(method, path, url, body, headers) {
   return null
 }
 
+// 正文图片（ContentImagesController）：只存在进程内存里，GET /content/images/{id} 原样返回。
+const contentImages = new Map()
+function uploadContentImage(body, headers) {
+  requireWriter(headers)
+  const file = filePart(asObject(body))
+  if (!file || !IMAGE_TYPES[file.type])
+    fail(415, 'CONTENT_IMAGE_TYPE_UNSUPPORTED', '只支持 PNG、JPEG、WebP 或 GIF 图片。')
+  if (file.data.length > 5 * 1024 * 1024)
+    fail(413, 'CONTENT_IMAGE_TOO_LARGE', '图片不能超过 5 MB。')
+  const imageId = randomUUID()
+  contentImages.set(imageId, file)
+  return {
+    status: 201,
+    body: {
+      imageId,
+      url: `/api/v1/content/images/${imageId}`,
+      contentType: file.type,
+      byteSize: file.data.length,
+      width: null,
+      height: null,
+    },
+  }
+}
+
 /**
  * 处理文章管理相关请求；未接管的路径返回 null，由 dashboard-smoke-server.mjs 继续分派。
  * @param {string} method
@@ -5105,6 +5081,12 @@ export async function handleContent(method, path, url, body, headers = {}, conte
   if (typeof context.products === 'function') shared.products = context.products
   if (typeof context.productDocuments === 'function')
     shared.productDocuments = context.productDocuments
+  if (path.startsWith('/content/images/') && method === 'GET') {
+    const image = contentImages.get(path.slice('/content/images/'.length))
+    return image
+      ? { status: 200, body: image.data, headers: { 'Content-Type': image.type }, raw: true }
+      : { status: 404, body: { error: { code: 'RESOURCE_NOT_FOUND', message: '图片不存在。' } } }
+  }
   if (path !== '/credits' && !path.startsWith(SITE_PATH + '/')) return null
   ensureSeeded()
   advance()

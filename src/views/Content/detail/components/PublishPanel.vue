@@ -5,20 +5,19 @@ import type { ArticleDetail, ArticleMonitorStatus, ArticleStage } from '@/api/co
 import { Button } from '@/components/ui/button'
 import { formatDay } from '@/utils/format'
 import {
-  LINK_TRACKING_BILLING_NOTE,
   activeLinkCount,
   citationResult,
   trendSlots,
-  type LinkForm,
+  type LinkFailure,
   type MonitoringSummary,
   type TrackingState,
 } from '../logic'
 import HintTooltip from './HintTooltip.vue'
-import PublicationLinkForm from './PublicationLinkForm.vue'
+import LinkAssociateDialog from './LinkAssociateDialog.vue'
 
 /**
  * 「发布与追踪」：未发布时只给「关联发布链接」；已登记链接后显示追踪状态与启停、近 30 天引用结果。
- * 计费说明只在登记表单展开时出现。推荐渠道见 RecommendedChannels.vue。
+ * 关联链接在弹窗里完成（可一次多条）。推荐渠道见 RecommendedChannels.vue。
  */
 const props = defineProps<{
   detail: ArticleDetail
@@ -32,7 +31,7 @@ const props = defineProps<{
   citation: MonitoringSummary | undefined
   citationLoading: boolean
   citationError: string
-  addLink: (form: LinkForm) => Promise<string | null>
+  addLinks: (urls: string[]) => Promise<LinkFailure[]>
 }>()
 const emit = defineEmits<{
   'open-history': []
@@ -53,9 +52,7 @@ const linkBlockedReason = computed(() => {
   return ''
 })
 
-// ---- 关联表单（PublicationLinkForm 每次打开重新挂载，即为空表单）----
-const formOpen = ref(false)
-const submitting = computed(() => props.busyAction === 'link')
+const associateOpen = ref(false)
 
 const toneClass = computed(
   () =>
@@ -193,25 +190,23 @@ const lastObservedAt = computed(() => props.detail.article.citationSummary.lastO
 
     <!-- 关联发布链接 -->
     <template v-if="canEdit">
-      <template v-if="formOpen">
-        <PublicationLinkForm
-          :add-link="addLink"
-          :submitting="submitting"
-          @cancel="formOpen = false"
-          @done="formOpen = false"
-        />
-        <p class="text-xs text-muted-foreground">{{ LINK_TRACKING_BILLING_NOTE }}</p>
-      </template>
-      <HintTooltip v-else :text="linkBlockedReason" block>
+      <HintTooltip :text="linkBlockedReason" block>
         <Button
           :variant="published ? 'outline' : 'default'"
           class="w-full rounded-full"
           :disabled="!canManageLinks"
-          @click="formOpen = true"
+          @click="associateOpen = true"
         >
           <Link2 />{{ published ? '添加发布链接' : '关联发布链接' }}
         </Button>
       </HintTooltip>
+      <LinkAssociateDialog
+        v-model:open="associateOpen"
+        :title="detail.article.title"
+        :active-links="linkCount"
+        :add-links="addLinks"
+        :submitting="busyAction === 'link'"
+      />
     </template>
     <p v-else-if="!published" class="text-sm text-muted-foreground">尚未发布</p>
   </section>

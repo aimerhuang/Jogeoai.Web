@@ -29,7 +29,7 @@ import HintTooltip from './HintTooltip.vue'
 import LanguageSelect from './LanguageSelect.vue'
 import TagEditor from './TagEditor.vue'
 
-/** 详情头部：返回列表、标题内联编辑、精简徽标行（阶段/创建时间/标签）与「···」操作（导出、归档/恢复）。 */
+/** 详情头部：返回列表、标题内联编辑、精简徽标行（阶段/创建时间/标签）、右上角「导出」（docx）与「···」操作（导出 Markdown、归档/恢复）。 */
 const props = defineProps<{
   article: Article
   stage: ArticleStage | null
@@ -51,7 +51,7 @@ const props = defineProps<{
   createTag: (name: string) => Promise<Tag | null>
 }>()
 const emit = defineEmits<{
-  export: []
+  export: [format: 'docx' | 'markdown']
   archive: []
   restore: []
   'load-tags': []
@@ -214,28 +214,44 @@ function onTagsOpen(open: boolean) {
         </div>
       </div>
 
-      <!-- 右侧操作：导出与归档/恢复收在「···」中 -->
-      <DropdownMenu v-if="canExport || canEdit">
-        <DropdownMenuTrigger as-child>
-          <Button variant="outline" size="icon-sm" aria-label="更多操作" :disabled="busy">
-            <Loader2 v-if="exporting" class="animate-spin" />
-            <Ellipsis v-else />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem v-if="canExport" :disabled="exporting" @select="emit('export')">
-            <Download />导出 Markdown
-          </DropdownMenuItem>
-          <template v-if="canEdit">
-            <DropdownMenuItem v-if="archived" @select="emit('restore')">
-              <ArchiveRestore />恢复文章
+      <!-- 右侧操作：导出 Word；Markdown 导出与归档/恢复收在「···」中 -->
+      <div v-if="canExport || canEdit" class="flex shrink-0 items-center gap-2">
+        <Button
+          v-if="canExport"
+          variant="outline"
+          size="sm"
+          title="导出为 Word 文档（.docx）"
+          :disabled="exporting"
+          @click="emit('export', 'docx')"
+        >
+          <Loader2 v-if="exporting" class="animate-spin" />
+          <Download v-else />导出
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button variant="outline" size="icon-sm" aria-label="更多操作" :disabled="busy">
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              v-if="canExport"
+              :disabled="exporting"
+              @select="emit('export', 'markdown')"
+            >
+              <Download />导出 Markdown
             </DropdownMenuItem>
-            <DropdownMenuItem v-else variant="destructive" @select="emit('archive')">
-              <Archive />归档文章
-            </DropdownMenuItem>
-          </template>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <template v-if="canEdit">
+              <DropdownMenuItem v-if="archived" @select="emit('restore')">
+                <ArchiveRestore />恢复文章
+              </DropdownMenuItem>
+              <DropdownMenuItem v-else variant="destructive" @select="emit('archive')">
+                <Archive />归档文章
+              </DropdownMenuItem>
+            </template>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </div>
   </section>
 </template>

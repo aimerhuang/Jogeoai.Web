@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { toast } from 'vue-sonner'
 import { ArrowLeft, CircleAlert, SlidersHorizontal } from 'lucide-vue-next'
+import { contentApi } from '@/api/content'
 import { Button } from '@/components/ui/button'
 import { brandChangedSinceLastPage } from '@/composables/brandScope'
 import { usePageScope } from '@/composables/usePageScope'
 import { useUserStore } from '@/stores/user'
+import { errorMessage } from '@/utils/request'
+import { exportFileName, isNotFound, requireDocx } from '../detail/logic'
+import { downloadBlob } from '../detail/useArticleDetail'
 import { canWriteContent } from '../shared'
 import ArticleTypeRow from './components/ArticleTypeRow.vue'
 import CompetitorToggle from './components/CompetitorToggle.vue'
 import KnowledgeRow from './components/KnowledgeRow.vue'
 import PromptSelectCard from './components/PromptSelectCard.vue'
 import RequirementsBox from './components/RequirementsBox.vue'
-import ReviewNotes from './components/ReviewNotes.vue'
 import SourceList from './components/SourceList.vue'
 import StudioPreviewPane from './components/StudioPreviewPane.vue'
 import StudioSection from './components/StudioSection.vue'
@@ -56,6 +60,27 @@ function onVisibility() {
 onMounted(() => document.addEventListener('visibilitychange', onVisibility))
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibility))
 
+// ---- 导出当前版本为 Word 文档 ----
+const exporting = ref(false)
+let disposed = false
+onBeforeUnmount(() => {
+  disposed = true
+})
+async function exportDocx() {
+  const version = studio.article.value?.currentVersion
+  const articleId = studio.article.value?.article.articleId
+  if (!version || !articleId || exporting.value) return
+  exporting.value = true
+  try {
+    const blob = requireDocx(await contentApi.exportDocx(scope.siteId, articleId))
+    if (!disposed) downloadBlob(blob, exportFileName(version.title, 'docx'))
+  } catch (failure) {
+    if (!disposed) toast.error(isNotFound(failure) ? '当前没有可导出的版本' : errorMessage(failure))
+  } finally {
+    exporting.value = false
+  }
+}
+
 const step = computed(() => studio.step.value)
 const engineCount = computed(() => {
   const selected = studio.selected.value
@@ -63,8 +88,6 @@ const engineCount = computed(() => {
     ? selected.engineCount
     : null
 })
-/** 任务成功后才读取文章，写作中没有核对项。 */
-const reviewNotes = computed(() => studio.article.value?.currentVersion?.uncertainties ?? [])
 function selectStep(target: 1 | 2) {
   if (target === 1) studio.adjustConfig()
   else studio.openStep2()
@@ -85,18 +108,16 @@ function selectStep(target: 1 | 2) {
           :can-open-step2="studio.canOpenStep2.value"
           @select="selectStep"
         />
-        <template v-if="step === 2">
-          <p
-            class="ml-auto max-w-[min(40ch,60vw)] truncate text-xs text-muted-foreground"
-            :title="studio.promptText.value"
-          >
-            {{ studio.promptText.value || '—' }}
-          </p>
-          <Button variant="outline" size="sm" @click="studio.adjustConfig()">
-            <SlidersHorizontal />
-            调整配置
-          </Button>
-        </template>
+        <Button
+          v-if="step === 2"
+          variant="outline"
+          size="sm"
+          class="ml-auto"
+          @click="studio.adjustConfig()"
+        >
+          <SlidersHorizontal />
+          调整配置
+        </Button>
       </template>
     </div>
 
@@ -150,7 +171,6 @@ function selectStep(target: 1 | 2) {
             :engine-count="engineCount"
             :loading="studio.generationLoading.value"
           />
-          <ReviewNotes :notes="reviewNotes" />
           <SourceList :generation="studio.generation.value" />
         </div>
         <div class="overflow-hidden rounded-xl border bg-card">
@@ -178,7 +198,9 @@ function selectStep(target: 1 | 2) {
             :article="studio.article.value"
             :article-loading="studio.articleLoading.value"
             :article-error="studio.articleError.value"
+            :exporting="exporting"
             @regenerate="studio.adjustConfig()"
+            @export="exportDocx"
             @reload-article="studio.reloadArticle()"
           />
         </div>

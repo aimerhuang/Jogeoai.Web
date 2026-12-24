@@ -16,6 +16,7 @@ import {
   actionErrorText,
   buildEditRequest,
   buildLinkRequest,
+  DOCX_MIME,
   editErrorText,
   editLanguage,
   exportFileName,
@@ -24,13 +25,14 @@ import {
   isVersionConflict,
   linkErrorText,
   mapTagNames,
+  requireDocx,
   toNumber,
   trackingState,
   validateEditRequest,
-  validateLinkForm,
+  validateLinkUrl,
   type ArticleEditRequest,
   type ArticleLinkWrite,
-  type LinkForm,
+  type LinkFailure,
   type MonitoringEvidence,
   type MonitoringSummary,
 } from './logic'
@@ -49,6 +51,7 @@ export interface ArticleDetailApi {
   ): Promise<ArticlePublicationLink>
   disablePublicationLink(siteId: string, articleId: string, linkId: string): Promise<unknown>
   exportMarkdown(siteId: string, articleId: string): Promise<Blob>
+  exportDocx(siteId: string, articleId: string): Promise<Blob>
   monitoringSummary(
     siteId: string,
     params: ArticleMonitoringParams,
@@ -74,6 +77,7 @@ export const defaultArticleDetailApi: ArticleDetailApi = {
   addPublicationLink: contentApi.addPublicationLink,
   disablePublicationLink: contentApi.disablePublicationLink,
   exportMarkdown: contentApi.exportMarkdown,
+  exportDocx: contentApi.exportDocx,
   monitoringSummary: contentApi.monitoringSummary,
   monitoringEvidence: contentApi.monitoringEvidence,
   listTags: tagsApi.list,
@@ -116,9 +120,11 @@ function browserVisible(): boolean {
   return typeof document === 'undefined' || document.visibilityState !== 'hidden'
 }
 
-/** 把导出的 Markdown 作为文件下载（详情页与列表「导出 Markdown」共用）。 */
+/** 把导出结果作为文件下载（详情页、创作页与列表共用）；除 docx 外一律按 Markdown 文本保存。 */
 export function downloadBlob(blob: Blob, filename: string) {
-  const file = new Blob([blob], { type: 'text/markdown;charset=utf-8' })
+  const file = blob.type.startsWith(DOCX_MIME)
+    ? blob
+    : new Blob([blob], { type: 'text/markdown;charset=utf-8' })
   const url = URL.createObjectURL(file)
   const anchor = document.createElement('a')
   anchor.href = url
@@ -524,51 +530,63 @@ export function useArticleDetail(options: ArticleDetailOptions) {
   }
 
   /**
-   * 登记发布链接；成功后若追踪未开启则顺序调用开启追踪。第二步失败只提示并保留「开启追踪」入口。
-   * 返回 null 表示已登记，否则返回可在表单内显示的错误。
+   * 逐条登记发布链接（接口一次只收一条）；有成功的且追踪未开启时，最后开启一次追踪。
+   * 返回没有登记成功的链接，空数组表示全部完成。开启追踪失败只提示，并保留「开启追踪」入口。
    */
-  async function addLink(form: LinkForm): Promise<string | null> {
+  async function addLinks(urls: readonly string[]): Promise<LinkFailure[]> {
+    const rejectAll = (message: string) => urls.map((url) => ({ url, message }))
     const current = detail.value
-    if (!current) return '文章尚未加载'
-    if (!canManageLinks.value) return '当前文章不能登记发布链接'
-    const invalid = validateLinkForm(form)
-    if (invalid) return invalid
-    if (busyAction.value) return '有操作正在进行，请稍候'
+    if (!current) return rejectAll('文章尚未加载')
+    if (!canManageLinks.value) return rejectAll('当前文章不能登记发布链接')
+    if (busyAction.value) return rejectAll('有操作正在进行，请稍候')
     const generation = articleGeneration
     const articleId = current.article.articleId
+    const versionId = current.currentVersion?.versionId ?? null
+    const failures: LinkFailure[] = []
+    let archivedElsewhere = false
     busyAction.value = 'link'
     try {
-      try {
-        await api.addPublicationLink(
-          siteId,
-          articleId,
-          buildLinkRequest(form, current.currentVersion?.versionId ?? null),
-        )
-      } catch (failure) {
-        if (generation !== articleGeneration) return null
-        if (failure instanceof ApiError && failure.code === 'ARTICLE_ARCHIVED') void load(true)
-        return linkErrorText(failure)
+      for (const url of urls) {
+        const invalid = validateLinkUrl(url)
+        if (invalid) {
+          failures.push({ url, message: invalid })
+          continue
+        }
+        try {
+          await api.addPublicationLink(siteId, articleId, buildLinkRequest(url, versionId))
+        } catch (failure) {
+          failures.push({ url, message: linkErrorText(failure) })
+          if (failure instanceof ApiError && failure.code === 'ARTICLE_ARCHIVED')
+            archivedElsewhere = true
+        }
+        // 已切换文章或离开页面：不再登记剩余链接。
+        if (generation !== articleGeneration) return []
       }
-      if (generation !== articleGeneration) return null
+      const added = urls.length - failures.length
+      if (!added) {
+        if (archivedElsewhere) void load(true)
+        return failures
+      }
+      const summary = `已关联 ${added} 条链接${failures.length ? `，${failures.length} 条失败` : ''}`
       monitorEnableFailed.value = false
       const monitorStatus = detail.value?.article.monitorStatus ?? current.article.monitorStatus
       if (monitorStatus !== 'active') {
         try {
           await api.setMonitor(siteId, articleId, 'active')
-          if (generation === articleGeneration) notify.success('链接已登记，已开启追踪')
+          if (generation === articleGeneration) notify.success(`${summary}，已开启追踪`)
         } catch (failure) {
           if (generation === articleGeneration) {
             monitorEnableFailed.value = true
-            notify.error(`链接已登记，但开启追踪失败：${errorMessage(failure)}`)
+            notify.error(`${summary}，但开启追踪失败：${errorMessage(failure)}`)
           }
         }
       } else {
-        notify.success('链接已登记')
+        notify.success(summary)
       }
-      if (generation !== articleGeneration) return null
+      if (generation !== articleGeneration) return []
       await load(true)
       void loadCitation()
-      return null
+      return failures
     } finally {
       if (generation === articleGeneration) busyAction.value = ''
     }
@@ -576,16 +594,21 @@ export function useArticleDetail(options: ArticleDetailOptions) {
 
   // ---- 导出 ----
   const exporting = ref(false)
-  async function exportArticle(): Promise<void> {
+  async function exportArticle(format: 'docx' | 'markdown'): Promise<void> {
     const current = detail.value
     const version = current?.currentVersion
     if (!current || !version || exporting.value) return
     const generation = articleGeneration
     exporting.value = true
     try {
-      const blob = await api.exportMarkdown(siteId, current.article.articleId)
+      const id = current.article.articleId
+      const blob =
+        format === 'docx'
+          ? requireDocx(await api.exportDocx(siteId, id))
+          : await api.exportMarkdown(siteId, id)
       if (generation !== articleGeneration) return
-      download(blob, exportFileName(version.title))
+      download(blob, exportFileName(version.title, format === 'docx' ? 'docx' : 'md'))
+      if (dirty.value) notify.info('有未保存的修改，导出的是最近保存的版本')
     } catch (failure) {
       if (generation === articleGeneration)
         notify.error(isNotFound(failure) ? '当前没有可导出的版本' : errorMessage(failure))
@@ -796,7 +819,7 @@ export function useArticleDetail(options: ArticleDetailOptions) {
     archive,
     restore,
     setMonitor,
-    addLink,
+    addLinks,
     disableLink,
     exporting,
     exportArticle,

@@ -16,12 +16,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import PublicationLinkForm from '../detail/components/PublicationLinkForm.vue'
 import PublicationLinkList from '../detail/components/PublicationLinkList.vue'
-import {
-  activeLinkCount,
-  LINK_TRACKING_BILLING_NOTE,
-  linkDialogTrackingHint,
-  type LinkForm,
-} from '../detail/logic'
+import { activeLinkCount, linkDialogTrackingHint, type LinkFailure } from '../detail/logic'
 import { defaultArticleDetailApi, useArticleDetail } from '../detail/useArticleDetail'
 import { articleDisplayTitle } from '../logic'
 
@@ -94,13 +89,13 @@ function onOpenChange(value: boolean) {
 const formOpen = ref(!hadLink)
 const showForm = computed(() => formOpen.value || (!!detail.value && !links.value.length))
 /** 登记成功（含「已登记但开启追踪失败」）由这里通知页面刷新该行，不依赖表单是否仍挂载。 */
-async function addLink(form: LinkForm): Promise<string | null> {
-  const failure = await state.addLink(form)
-  if (!failure) {
-    formOpen.value = false
-    emit('changed')
-  }
-  return failure
+async function addLinks(urls: string[]): Promise<LinkFailure[]> {
+  // 部分失败时表单要留着显示原因，不随已登记的链接收起。
+  formOpen.value = true
+  const failures = await state.addLinks(urls)
+  if (!failures.length) formOpen.value = false
+  if (failures.length < urls.length) emit('changed')
+  return failures
 }
 
 async function setMonitor(status: ArticleMonitorStatus) {
@@ -178,14 +173,15 @@ async function confirmDisable() {
           <PublicationLinkForm
             v-if="showForm"
             id-prefix="row-publication"
-            :add-link="addLink"
+            class="rounded-lg border bg-muted/30 p-3"
+            :active-links="activeLinks"
+            :add-links="addLinks"
             :submitting="busyAction === 'link'"
             @cancel="formOpen = false"
           />
           <Button v-else variant="outline" class="w-full rounded-full" @click="formOpen = true">
             <Link2 />添加发布链接
           </Button>
-          <p class="text-xs text-muted-foreground">{{ LINK_TRACKING_BILLING_NOTE }}</p>
         </template>
         <p v-else-if="linkBlockedReason" class="text-xs text-muted-foreground">
           {{ linkBlockedReason }}

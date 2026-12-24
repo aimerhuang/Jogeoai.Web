@@ -1020,16 +1020,19 @@ describe('文章创作入口与源码约束', () => {
     expect(index).toMatch(/case 'regenerate':\s+return onRegenerate\(article\)/)
   })
 
-  it('页面结构：创作方式只有「智能学习」，不放其他方式的占位；编辑器相关功能只有即将上线说明，不使用 v-html', () => {
+  it('页面结构：创作方式只有「智能学习」，不放其他方式的占位；预览区只读，编辑从「发布」进入文章详情，不使用 v-html', () => {
     const page = read('src/views/Content/studio/index.vue')
     expect(page).toContain('智能学习')
     expect(page).not.toMatch(/role="tab"|爆款仿写|竞品对标/)
-    // 编辑、插入图片、智能微调与 docx 导出尚无后端：预览区不放这些控件，只留一行「即将上线」说明；真实入口是文章详情。
+    // 预览区只读，不放编辑控件与占位说明；编辑与发布的入口是文章详情。
+    expect(page).not.toContain('发布前核对')
     const pane = read('src/views/Content/studio/components/StudioPreviewPane.vue')
-    expect(pane).toContain('即将上线')
-    expect(pane).toContain('在本页直接编辑、插入图片、智能微调和导出 docx')
-    expect(pane).not.toMatch(/<input|<textarea|contenteditable|Download|ImagePlus|WandSparkles/)
+    expect(pane).not.toContain('即将上线')
+    expect(pane).not.toMatch(/<input|<textarea|contenteditable|ImagePlus|WandSparkles/)
     expect(pane).toContain("name: 'ContentDetail'")
+    // 右上角「导出」下载当前版本的 Word 文档。
+    expect(pane).toContain("@click=\"emit('export')\"")
+    expect(page).toContain('requireDocx(await contentApi.exportDocx(scope.siteId, articleId))')
     expect(pane).toContain('MarkdownView')
     for (const dir of ['src/views/Content/studio', 'src/views/Content/studio/components'])
       for (const name of readdirSync(resolve(ROOT, dir)).filter((file) => file.endsWith('.vue')))

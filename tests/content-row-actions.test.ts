@@ -600,27 +600,26 @@ describe('详情入口与网址约束', () => {
     )
     expect(page).toContain('await copyText(href)')
   })
-  it('链接弹框与详情页共用表单、列表与计费说明；标签弹框原样复用 TagEditor', () => {
+  it('链接弹框与详情页弹窗共用表单与列表，不出现积分；标签弹框原样复用 TagEditor', () => {
     const dialog = read('src/views/Content/components/LinkManageDialog.vue')
     for (const text of [
       'PublicationLinkForm',
       'PublicationLinkList',
-      'LINK_TRACKING_BILLING_NOTE',
       'useArticleDetail',
       'withCitation: false',
     ])
       expect(dialog).toContain(text)
     expect(read('src/views/Content/detail/components/PublishPanel.vue')).toContain(
-      'LINK_TRACKING_BILLING_NOTE',
+      '<LinkAssociateDialog',
     )
-    expect(read('src/views/Content/detail/components/PublishPanel.vue')).toContain(
+    expect(read('src/views/Content/detail/components/LinkAssociateDialog.vue')).toContain(
       '<PublicationLinkForm',
     )
+    const form = read('src/views/Content/detail/components/PublicationLinkForm.vue')
+    // 链接追踪不消耗积分：表单里没有单价、余额与「积分不足」。
+    expect(form).not.toMatch(/限时|特惠|积分不足|\d+ 积分|[Bb]illing/)
     expect(read('src/views/Content/detail/components/PublicationHistorySheet.vue')).toContain(
       '<PublicationLinkList',
-    )
-    expect(read('src/views/Content/detail/logic.ts')).toMatch(
-      /LINK_TRACKING_BILLING_NOTE =\s+'追踪中的链接每条每日消耗 10 积分/,
     )
     const tags = read('src/views/Content/components/TagEditDialog.vue')
     expect(tags).toContain('<TagEditor')

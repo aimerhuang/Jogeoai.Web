@@ -63,11 +63,10 @@ function runningCode(file: string, source: string): string {
   ].join('\n')
 }
 
-/** 源码白名单：文件 → 允许的完整片段。内容详情的四个是文章发布渠道，其余是根组件、后台入口或分组回落。 */
+/** 源码白名单：文件 → 允许的完整片段。内容详情的两个是文章发布渠道，其余是根组件、后台入口或分组回落。 */
 const SOURCE_ALLOWED: Readonly<Record<string, readonly string[]>> = {
   // 根组件，不是文案。
   'src/main.ts': ["import App from './App.vue'", 'createApp(App)'],
-  'src/views/Content/detail/components/PublicationLinkForm.vue': ['>渠道（可选）</Label>'],
   'src/views/Content/detail/components/PublicationLinkList.vue': [
     "<span>渠道 {{ link.channel || '—' }}</span>",
   ],
@@ -76,7 +75,6 @@ const SOURCE_ALLOWED: Readonly<Record<string, readonly string[]>> = {
     '>暂无可推荐的渠道</p>',
     'aria-label="推荐渠道列表"',
   ],
-  'src/views/Content/detail/logic.ts': ['`渠道名称不能超过 ${CHANNEL_MAX} 个字符`'],
   // 后台「国外大模型」页签的地址与接口，客户页面不引用。
   'src/router/routes.ts': ["path: 'cloro',"],
   'src/api/modelConfig.ts': ["'/providers/cloro'", "id === 'cloro'"],
@@ -90,8 +88,7 @@ const FIELDS =
 const FIELDS_ALLOWED: Readonly<Record<string, readonly string[]>> = {
   // 丢弃旧链接参数的唯一一处。
   'src/utils/legacyQuery.ts': ['captureMode', 'collectionScope', 'evidenceClass'],
-  'src/views/Content/detail/logic.ts': ['.channel', 'channel'],
-  'src/views/Content/detail/components/PublicationLinkForm.vue': ['.channel', 'channel'],
+  'src/views/Content/detail/logic.ts': ['channel'],
   'src/views/Content/detail/components/PublicationLinkList.vue': ['.channel'],
 }
 
@@ -331,7 +328,6 @@ describe('客户接口的夹具响应不带采集渠道', () => {
     `${SITE}/article-monitoring/evidence`,
     `${SITE}/article-monitoring/domain-rankings`,
     `${SITE}/article-monitoring/recommended-channels`,
-    `${SITE}/article-monitoring/billing`,
     `${SITE}/sources`,
     `${SITE}/owned-domains`,
     `${SITE}/knowledge/items`,

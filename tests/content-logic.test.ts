@@ -44,7 +44,6 @@ import {
   sourceLabel,
   tagNameError,
 } from '@/views/Content/shared'
-import { billingStatusMeta } from '@/views/Content/logic'
 
 function article(id: string, overrides: Partial<Article> = {}): Article {
   return {
@@ -409,7 +408,6 @@ describe('页面约束', () => {
     expect(source).not.toContain('ImportPublishedDialog')
     expect(source).not.toContain('导入链接')
     expect(source).toContain('还没有平台生成的文章')
-    expect(source).not.toContain('MonitoringBillingCard')
   })
   it('列表页不再有页签、顶部筛选条、仅看我的；详情页只经「编辑正文」进入', () => {
     const source = read('index.vue')
@@ -426,7 +424,7 @@ describe('页面约束', () => {
   })
 })
 
-describe('AI 引用发现与追踪计费（027）', () => {
+describe('AI 引用发现（027）', () => {
   it('发现说明：由模型回答引用发现 · 日期；非发现文章为空串', () => {
     const found = article('a', {
       sourceKind: 'citation_discovered',
@@ -464,13 +462,5 @@ describe('AI 引用发现与追踪计费（027）', () => {
     expect(
       isPlaceholderTitle(article('a', { sourceKind: 'published_import', title: 'https://x' })),
     ).toBe(false)
-  })
-  it('今日轮次状态文案：none / held / captured / skipped，未知值回退 none', () => {
-    expect(billingStatusMeta('held').label).toBe('今日已预占')
-    expect(billingStatusMeta('captured').label).toBe('今日已结算')
-    expect(billingStatusMeta('skipped').label).toBe('今日已跳过')
-    expect(billingStatusMeta('none').label).toBe('今日未开轮')
-    expect(billingStatusMeta(undefined).label).toBe('今日未开轮')
-    expect(billingStatusMeta('weird').label).toBe('今日未开轮')
   })
 })

@@ -3,12 +3,13 @@ import { VueNodeViewRenderer } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Document from '@tiptap/extension-document'
 import Image from '@tiptap/extension-image'
-import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
+import { Table, TableRow } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import CalloutView from './CalloutView.vue'
 import ImageView from './ImageView.vue'
 import VideoView from './VideoView.vue'
 import { isBlogImageUrl, safeBlogLink } from './markdown'
+import { AlignedCell, AlignedHeader } from './table'
 
 /**
  * 编辑器结构只包含后端 Markdown 能表达的内容：H2–H6、粗体、斜体、删除线、行内代码、链接、列表、引用、
@@ -95,26 +96,6 @@ export const Video = Node.create({
   },
   addNodeView() {
     return VueNodeViewRenderer(VideoView)
-  },
-})
-
-const alignAttribute = {
-  align: {
-    default: null,
-    parseHTML: (element: HTMLElement) => element.style.textAlign || null,
-    renderHTML: (attributes: Record<string, unknown>) =>
-      attributes.align ? { style: `text-align: ${attributes.align}` } : {},
-  },
-}
-
-const AlignedCell = TableCell.extend({
-  addAttributes() {
-    return { ...this.parent?.(), ...alignAttribute }
-  },
-})
-const AlignedHeader = TableHeader.extend({
-  addAttributes() {
-    return { ...this.parent?.(), ...alignAttribute }
   },
 })
 

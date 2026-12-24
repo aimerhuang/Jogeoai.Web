@@ -37,6 +37,11 @@ export function splitHighlights(text: string, highlights: readonly string[]): Hi
   return segments
 }
 
+/** 文章编辑器上传的平台图片地址（同源，登录成员可读）。 */
+export function isContentImageUrl(url: string): boolean {
+  return /^\/api\/v1\/content\/images\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(url)
+}
+
 const markClass = 'rounded bg-primary-soft px-1 text-primary'
 const linkClass = 'break-all text-primary underline underline-offset-2 hover:opacity-80'
 const literalClass = 'whitespace-pre-wrap'
@@ -150,7 +155,16 @@ function tokensToNodes(tokens: readonly Token[], highlights: readonly string[]):
       case 'image': {
         // 仅 https 图片渲染为 img（如元宝回答下方的商品、视频卡片）：不带 Referer、懒加载、限制尺寸，
         // 点击在新窗口打开原图。其余图片只给出说明和可打开的安全链接。
-        const href = safeHttpUrl(decodeHTMLStrict(token.href))
+        const source = decodeHTMLStrict(token.href)
+        if (isContentImageUrl(source))
+          return h('img', {
+            src: source,
+            alt: decodeHTMLStrict(token.text),
+            loading: 'lazy',
+            decoding: 'async',
+            class: 'my-1 inline-block h-auto max-w-full rounded-md border',
+          })
+        const href = safeHttpUrl(source)
         const description = `图片：${decodeHTMLStrict(token.text) || '未提供说明'}`
         if (href?.startsWith('https://'))
           return h(

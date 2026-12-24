@@ -44,7 +44,7 @@ const categories = [
 }))
 // 上传的图片只存在进程内存里，/blog/images/{id}.{ext} 原样返回。
 const images = new Map()
-const IMAGE_TYPES = {
+export const IMAGE_TYPES = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
@@ -52,7 +52,7 @@ const IMAGE_TYPES = {
 }
 
 /** 取 multipart 里 name="file" 的部分；只处理单个文件。 */
-function filePart(body) {
+export function filePart(body) {
   const boundary = /boundary=(?:"([^"]+)"|([^;]+))/.exec(body.contentType ?? '')
   if (!body.multipart || !boundary) return null
   const delimiter = Buffer.from(`--${boundary[1] ?? boundary[2]}`)

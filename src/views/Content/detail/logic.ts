@@ -37,12 +37,6 @@ export const TAG_MAX = 10
 export const KEYWORD_MAX = 10
 export const KEYWORD_LENGTH_MAX = 50
 export const LINK_ACTIVE_MAX = 20
-export const CHANNEL_MAX = 64
-export const CHANNEL_SUGGESTIONS = ['微信公众号', '知乎', '今日头条', '搜狐号', '官网'] as const
-/** 链接追踪计费说明（与后端 LINK_UNIT_PRICE 同口径）：详情「发布与追踪」与列表「管理发布链接」弹框共用。 */
-export const LINK_TRACKING_BILLING_NOTE =
-  '追踪中的链接每条每日消耗 10 积分（次日结算）；余额不足当日跳过并次日重试。'
-
 const EDITABLE_LANGUAGES = new Set(['zh-CN', 'en-US'])
 
 /** int32/int64 字段在生成类型里是 number | string；无法解析时为 null。 */
@@ -297,7 +291,10 @@ export function ownershipBadge(match: boolean | null | undefined): {
 }
 
 /** 导出文件名：去掉路径与控制字符、压缩空白、限制长度；空标题回退 article。 */
-export function exportFileName(title: string | null | undefined): string {
+export function exportFileName(
+  title: string | null | undefined,
+  extension: 'md' | 'docx' = 'md',
+): string {
   const cleaned = (title ?? '')
     // 先把空白（含制表符、换行）压成空格，再去掉其余控制字符，避免词语被粘连。
     .replace(/\s+/g, ' ')
@@ -306,7 +303,15 @@ export function exportFileName(title: string | null | undefined): string {
     .trim()
     .replace(/^[.\s_]+|[.\s]+$/g, '')
   const base = Array.from(cleaned).slice(0, 80).join('').trim()
-  return `${base || 'article'}.md`
+  return `${base || 'article'}.${extension}`
+}
+
+export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+/** 旧 API 会忽略 format 参数并返回 Markdown：不能把它存成打不开的 .docx。 */
+export function requireDocx(blob: Blob): Blob {
+  if (!blob.type.startsWith(DOCX_MIME)) throw new Error('API 未更新，暂不能导出 Word 文档')
+  return blob
 }
 
 export interface TrackingState {
@@ -392,33 +397,76 @@ export function linkDialogTrackingHint(state: Pick<TrackingState, 'kind' | 'hint
   return state.kind === 'tracking' ? '已追踪不等于已被引用，引用次数见文章列表' : state.hint
 }
 
-export interface LinkForm {
-  url: string
-  channel: string
-  /** YYYY-MM-DD，可为空。 */
-  publishedAt: string
+/** 发布平台按域名识别（含子域名），名称与后端引用域名库一致；更具体的域名写在前面。 */
+const PUBLICATION_PLATFORMS: readonly (readonly [domain: string, name: string])[] = [
+  ['mp.weixin.qq.com', '微信公众号'],
+  ['zhihu.com', '知乎'],
+  ['toutiao.com', '今日头条'],
+  ['baijiahao.baidu.com', '百家号'],
+  ['baike.baidu.com', '百度百科'],
+  ['sohu.com', '搜狐号'],
+  ['163.com', '网易号'],
+  ['csdn.net', 'CSDN'],
+  ['cnblogs.com', '博客园'],
+  ['smzdm.com', '什么值得买'],
+  ['xiaohongshu.com', '小红书'],
+  ['bilibili.com', '哔哩哔哩'],
+  ['douyin.com', '抖音'],
+  ['weibo.com', '微博'],
+  ['jianshu.com', '简书'],
+  ['reddit.com', 'Reddit'],
+]
+
+/** 识别不出平台时为 null，不猜测；官网 / 第三方归属由服务端按品牌域名判断。 */
+export function publicationPlatform(url: string): string | null {
+  const href = safeHttpUrl(url)
+  if (!href) return null
+  const host = new URL(href).hostname.replace(/\.$/, '')
+  return (
+    PUBLICATION_PLATFORMS.find(([domain]) => host === domain || host.endsWith(`.${domain}`))?.[1] ??
+    null
+  )
 }
 
-export function validateLinkForm(form: LinkForm): string | null {
-  if (!form.url.trim()) return '请输入发布链接'
-  if (!safeHttpUrl(form.url)) return '请输入以 http:// 或 https:// 开头的公开链接'
-  if (form.channel.trim().length > CHANNEL_MAX) return `渠道名称不能超过 ${CHANNEL_MAX} 个字符`
-  if (form.publishedAt && !/^\d{4}-\d{2}-\d{2}$/.test(form.publishedAt)) return '发布日期格式不正确'
+/** 一条没有登记成功的链接及原因。 */
+export interface LinkFailure {
+  url: string
+  message: string
+}
+
+export function validateLinkUrl(url: string): string | null {
+  if (!url.trim()) return '请输入发布链接'
+  if (!safeHttpUrl(url)) return '请输入以 http:// 或 https:// 开头的公开链接'
   return null
 }
 
-/** 发布日期按本地自然日零点提交；归属（ownershipMatch）由服务端计算，不随请求发送。 */
-export function buildLinkRequest(
-  form: LinkForm,
-  articleVersionId: string | null,
-): ArticleLinkWrite {
-  const date = form.publishedAt ? new Date(`${form.publishedAt}T00:00:00`) : null
-  return {
-    url: form.url.trim(),
-    channel: form.channel.trim() || null,
-    publishedAt: date && !Number.isNaN(date.getTime()) ? date.toISOString() : null,
-    articleVersionId,
-  }
+/** 提交前逐行检查：空行忽略；格式不对或与前面重复的行给出原因。 */
+export function checkLinkRows(rows: readonly string[]): { urls: string[]; errors: string[] } {
+  const seen = new Set<string>()
+  const urls: string[] = []
+  const errors = rows.map((row) => {
+    const url = row.trim()
+    if (!url) return ''
+    const invalid = validateLinkUrl(url)
+    if (invalid) return invalid
+    const href = safeHttpUrl(url)!
+    if (seen.has(href)) return '与前面的链接重复'
+    seen.add(href)
+    urls.push(url)
+    return ''
+  })
+  return { urls, errors }
+}
+
+/** 粘贴内容含多个以空白分隔的链接时拆成多行；单个链接或其他文本返回空数组，走默认粘贴。 */
+export function splitPastedLinks(text: string): string[] {
+  const parts = text.split(/\s+/).filter(Boolean)
+  return parts.length > 1 && parts.every((part) => safeHttpUrl(part)) ? parts : []
+}
+
+/** 平台按域名识别；归属（ownershipMatch）由服务端计算，不随请求发送。 */
+export function buildLinkRequest(url: string, articleVersionId: string | null): ArticleLinkWrite {
+  return { url: url.trim(), channel: publicationPlatform(url), articleVersionId }
 }
 
 const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : '')
@@ -493,78 +541,6 @@ export function activeLinkCount(links: readonly ArticlePublicationLink[]): numbe
 /** 草稿复制内容：与导出同形（标题 + 正文）。 */
 export function draftClipboardText(draft: { title: string; bodyMarkdown: string }): string {
   return `# ${draft.title.trim()}\n\n${draft.bodyMarkdown}`
-}
-
-// ---- 编辑器插入辅助：作用于 textarea 的选区，返回新文本与新选区 ----
-
-export interface TextEdit {
-  text: string
-  start: number
-  end: number
-}
-
-function lineRange(text: string, start: number, end: number) {
-  const from = text.lastIndexOf('\n', Math.max(0, start - 1)) + 1
-  const lineEnd = text.indexOf('\n', end > start && text[end - 1] === '\n' ? end - 1 : end)
-  return { from: start === 0 ? 0 : from, to: lineEnd === -1 ? text.length : lineEnd }
-}
-
-/** 给选中各行加前缀（全部已有时去掉），用于无序/有序列表。 */
-export function toggleLinePrefix(
-  text: string,
-  start: number,
-  end: number,
-  kind: 'bullet' | 'ordered',
-): TextEdit {
-  const { from, to } = lineRange(text, start, end)
-  const lines = text.slice(from, to).split('\n')
-  const pattern = kind === 'bullet' ? /^\s*[-*+]\s+/ : /^\s*\d+[.)]\s+/
-  const allPrefixed = lines.every((line) => !line.trim() || pattern.test(line))
-  const next = lines.map((line, index) => {
-    if (allPrefixed) return line.replace(pattern, '')
-    if (!line.trim() && lines.length > 1) return line
-    const stripped = line.replace(/^\s*([-*+]|\d+[.)])\s+/, '')
-    return kind === 'bullet' ? `- ${stripped}` : `${index + 1}. ${stripped}`
-  })
-  const block = next.join('\n')
-  return {
-    text: text.slice(0, from) + block + text.slice(to),
-    start: from,
-    end: from + block.length,
-  }
-}
-
-/** 把选中行设为二级标题（已是同级标题时取消）。 */
-export function toggleHeading(text: string, start: number, end: number, level = 2): TextEdit {
-  const { from, to } = lineRange(text, start, end)
-  const prefix = `${'#'.repeat(level)} `
-  const lines = text.slice(from, to).split('\n')
-  const all = lines.every((line) => !line.trim() || line.startsWith(prefix))
-  const next = lines.map((line) => {
-    if (!line.trim()) return line
-    if (all) return line.slice(prefix.length)
-    return prefix + line.replace(/^#{1,6}\s+/, '')
-  })
-  const block = next.join('\n')
-  return {
-    text: text.slice(0, from) + block + text.slice(to),
-    start: from,
-    end: from + block.length,
-  }
-}
-
-/** 用选中文字作为链接文字插入 [文字](https://)，并选中地址占位，便于直接粘贴。 */
-export function insertLink(text: string, start: number, end: number): TextEdit {
-  const selected = text.slice(start, end)
-  const label = selected.trim() ? selected : '链接文字'
-  const url = 'https://'
-  const snippet = `[${label}](${url})`
-  const urlStart = start + label.length + 3
-  return {
-    text: text.slice(0, start) + snippet + text.slice(end),
-    start: urlStart,
-    end: urlStart + url.length,
-  }
 }
 
 // ---------- 推荐渠道 ----------

@@ -155,43 +155,6 @@ export function toggleSort(current: ArticleSort, column: CitationSort): ArticleS
   return current === column ? DEFAULT_SORT : column
 }
 
-// ---------- 追踪计费 ----------
-
-/** 今日轮次状态文案与样式；none = 尚未开轮（Worker 未运行或当天没有可计费链接）。 */
-export const BILLING_STATUS_META: Record<
-  string,
-  { label: string; className: string; hint: string }
-> = {
-  none: {
-    label: '今日未开轮',
-    className: 'bg-muted text-muted-foreground ring-1 ring-border',
-    hint: '后台每日为追踪中的链接开轮；当天没有可计费链接时不开轮',
-  },
-  held: {
-    label: '今日已预占',
-    className: 'bg-muted text-foreground/80 ring-1 ring-border',
-    hint: '次日 00:00 后结算为消耗',
-  },
-  captured: {
-    label: '今日已结算',
-    className: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
-    hint: '',
-  },
-  released: {
-    label: '今日已释放',
-    className: 'bg-muted text-muted-foreground ring-1 ring-border',
-    hint: '',
-  },
-  skipped: {
-    label: '今日已跳过',
-    className: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
-    hint: '余额不足，今日未计费也不补收；次日余额充足时自动恢复',
-  },
-}
-export function billingStatusMeta(status: string | null | undefined) {
-  return BILLING_STATUS_META[status ?? 'none'] ?? BILLING_STATUS_META.none
-}
-
 /**
  * 列表请求参数：始终只看未归档（status=active）的平台生成文章（sourceKind=ai_generated；导入与自动发现的
  * 链接在「信源管理」查看）；统计区间始终显式发送。

@@ -177,7 +177,7 @@ async function confirm() {
       <DialogHeader>
         <DialogTitle class="text-base">导入已发布文章</DialogTitle>
         <DialogDescription>
-          粘贴已在外部平台发布的文章链接，导入后自动开启引用追踪。导入本身免费；追踪中的链接从次日起每条每日消耗 10 积分。
+          粘贴已在外部平台发布的文章链接，导入后自动开启引用追踪，不消耗积分。
         </DialogDescription>
       </DialogHeader>
 
@@ -304,7 +304,7 @@ async function confirm() {
 
       <DialogFooter class="gap-2 sm:justify-between">
         <p class="self-center text-xs text-muted-foreground">
-          导入免费；开启追踪后每条链接每日消耗 10 积分
+          导入和追踪都不消耗积分
         </p>
         <div class="flex justify-end gap-2">
           <template v-if="!preview">

@@ -443,8 +443,7 @@ function modeClass(active: boolean) {
 
       <div class="flex flex-wrap items-center gap-3">
         <p class="text-xs text-muted-foreground">
-          只导入「可导入」与「恢复追踪」的行，导入后自动开启引用追踪。导入本身免费；追踪中的链接从次日起每条每天消耗
-          10 积分。
+          只导入「可导入」与「恢复追踪」的行，导入后自动开启引用追踪，不消耗积分。
         </p>
         <Button class="ml-auto rounded-full px-4" :disabled="!canConfirm" @click="confirm">
           <Loader2 v-if="confirming || previewing" class="animate-spin" />

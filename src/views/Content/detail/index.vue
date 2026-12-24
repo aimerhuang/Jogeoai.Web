@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
-import type { ArticlePublicationLink } from '@/api/content'
+import { contentApi, type ArticlePublicationLink } from '@/api/content'
 import { brandChangedSinceLastPage } from '@/composables/brandScope'
 import { usePageScope } from '@/composables/usePageScope'
 import { useUserStore } from '@/stores/user'
@@ -116,6 +116,24 @@ const {
   evidenceError,
   monitoringPlanActive,
 } = state
+
+// 创作页「发布」带 edit=1 进入：读到文章后直接打开编辑，再从地址栏移除参数，刷新不会重复进入。
+// 不能提前移除：整页加载时本页会随团队 / 品牌就绪重建，重建后的实例仍要读到它。
+watch(
+  detail,
+  (loaded) => {
+    if (!loaded || route.name !== 'ContentDetail' || route.query.edit !== '1') return
+    state.startEdit()
+    void router.replace({ query: { ...route.query, edit: undefined } })
+  },
+  { immediate: true },
+)
+const uploadImage = async (file: File) => (await contentApi.uploadImage(scope.siteId, file)).url
+/** 没有改动时直接退出编辑，不为相同内容新建版本；语言未知的文章仍需保存所选语言。 */
+function saveDraft() {
+  if (dirty.value || needsLanguage.value) void state.saveDraft()
+  else state.exitEdit()
+}
 
 const contentPanel = computed<'generating' | 'failed' | 'editor'>(() => {
   if (currentVersion.value) return 'editor'
@@ -300,13 +318,13 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
               :viewing-history="viewingHistory"
               :editing="editing"
               :saving="saving"
-              :dirty="dirty"
               :can-edit="canEdit"
               :blocked-reason="editBlockedReason"
               :needs-language="needsLanguage"
+              :upload-image="uploadImage"
               @start-edit="state.startEdit"
               @request-exit="requestExit"
-              @save="state.saveDraft"
+              @save="saveDraft"
               @back-to-latest="state.viewVersion(null)"
             >
               <template #version>
@@ -369,7 +387,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
               :citation="citation"
               :citation-loading="citationLoading"
               :citation-error="citationError"
-              :add-link="state.addLink"
+              :add-links="state.addLinks"
               @open-history="historyOpen = true"
               @open-evidence="openEvidence"
               @set-monitor="state.setMonitor"

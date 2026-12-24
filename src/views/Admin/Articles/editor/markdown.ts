@@ -9,7 +9,12 @@ import { decodeHTMLStrict } from 'entities'
  *
  * 规范化（保存后与原文可能不同，但渲染结果一致）：一级标题降为二级（H1 留给文章标题）；
  * 段内软换行改为空格；与文字混排的图片拆成独立段落；原始 HTML 作为文字保留。
+ *
+ * 客户文章（内容管理）复用同一套转换，用 'article' 方言：不解析提示框与视频指令，保留一级标题，图片留在原位
+ * （含表格与列表里），[S1] 这类引用标记不加反斜杠。
  */
+
+export type MarkdownDialect = 'blog' | 'article'
 
 export type CalloutKind = 'tip' | 'note' | 'warning'
 export const CALLOUT_KINDS: readonly CalloutKind[] = ['tip', 'note', 'warning']
@@ -181,12 +186,24 @@ const markdown = new Marked({
   pedantic: false,
   extensions: [calloutExtension, videoExtension],
 })
+const articleMarkdown = new Marked({ gfm: true, breaks: false, pedantic: false })
 
 type Mark = NonNullable<JSONContent['marks']>[number]
 type Inline = JSONContent
 const decode = (value: string) => decodeHTMLStrict(value)
 
-function inlineNodes(tokens: readonly Token[] | undefined, marks: Mark[] = []): Inline[] {
+/** 裸网址后面紧跟中文标点时，解析器会把后面的文字也算进网址，在标点处截断（与 answerMarkdown 的阅读渲染一致）。 */
+function bareUrlCut(raw: string, text: string): number {
+  return raw === text && /^(?:https?:\/\/|www\.)/i.test(raw)
+    ? raw.search(/[，。；：、！？（）《》「」【】“”]/)
+    : -1
+}
+
+function inlineNodes(
+  tokens: readonly Token[] | undefined,
+  dialect: MarkdownDialect,
+  marks: Mark[] = [],
+): Inline[] {
   const out: Inline[] = []
   const text = (value: string, extra: Mark[] = marks) => {
     if (value)
@@ -198,31 +215,40 @@ function inlineNodes(tokens: readonly Token[] | undefined, marks: Mark[] = []): 
     const token = value as MarkedToken
     switch (token.type) {
       case 'text':
-        if ('tokens' in token && token.tokens?.length) out.push(...inlineNodes(token.tokens, marks))
+        if ('tokens' in token && token.tokens?.length)
+          out.push(...inlineNodes(token.tokens, dialect, marks))
         else text(decode(token.text).replace(/\s*\n\s*/g, ' '))
         break
       case 'escape':
         text(decode(token.text))
         break
       case 'strong':
-        out.push(...inlineNodes(token.tokens, [...marks, { type: 'bold' }]))
+        out.push(...inlineNodes(token.tokens, dialect, [...marks, { type: 'bold' }]))
         break
       case 'em':
-        out.push(...inlineNodes(token.tokens, [...marks, { type: 'italic' }]))
+        out.push(...inlineNodes(token.tokens, dialect, [...marks, { type: 'italic' }]))
         break
       case 'del':
-        out.push(...inlineNodes(token.tokens, [...marks, { type: 'strike' }]))
+        out.push(...inlineNodes(token.tokens, dialect, [...marks, { type: 'strike' }]))
         break
       case 'codespan':
         text(decode(token.text).replace(/\n/g, ' '), [...marks, { type: 'code' }])
         break
       case 'link': {
+        const cut = dialect === 'article' ? bareUrlCut(token.raw, token.text) : -1
+        if (cut > 0) {
+          const address = token.raw.slice(0, cut)
+          const href = /^www\./i.test(address) ? `http://${address}` : address
+          text(address, [...marks, { type: 'link', attrs: { href, title: null } }])
+          text(token.raw.slice(cut))
+          break
+        }
         const href = token.autolink ? token.href : decode(token.href)
         const link: Mark = {
           type: 'link',
           attrs: { href, title: token.title ? decode(token.title) : null },
         }
-        out.push(...inlineNodes(token.tokens, [...marks, link]))
+        out.push(...inlineNodes(token.tokens, dialect, [...marks, link]))
         break
       }
       case 'image':
@@ -233,6 +259,7 @@ function inlineNodes(tokens: readonly Token[] | undefined, marks: Mark[] = []): 
             alt: decode(token.text),
             title: token.title ? decode(token.title) : null,
           },
+          ...(dialect === 'article' && marks.length ? { marks } : {}),
         })
         break
       case 'br':
@@ -251,8 +278,8 @@ function inlineNodes(tokens: readonly Token[] | undefined, marks: Mark[] = []): 
   return out
 }
 
-/** 段落内容：图片拆成独立块，前后的文字各成一段。 */
-function paragraphBlocks(inline: Inline[]): JSONContent[] {
+/** 段落内容：官网文章的图片拆成独立块，前后的文字各成一段；客户文章的图片留在段落里。 */
+function paragraphBlocks(inline: Inline[], dialect: MarkdownDialect): JSONContent[] {
   const blocks: JSONContent[] = []
   let run: Inline[] = []
   const flush = () => {
@@ -263,7 +290,7 @@ function paragraphBlocks(inline: Inline[]): JSONContent[] {
     run = []
   }
   for (const node of inline) {
-    if (node.type === 'image') {
+    if (node.type === 'image' && dialect === 'blog') {
       flush()
       blocks.push(node)
     } else run.push(node)
@@ -295,8 +322,13 @@ function trimEdges(nodes: Inline[]): Inline[] {
 const hasMark = (node: JSONContent, type: string) =>
   node.marks?.some((mark) => mark.type === type) ?? false
 
-function blockNodes(tokens: readonly Token[]): JSONContent[] {
+function blockNodes(tokens: readonly Token[], dialect: MarkdownDialect): JSONContent[] {
   const out: JSONContent[] = []
+  // 官网文章的标题与表格不能放图片；客户文章原样保留。
+  const flow = (items: Token[]) =>
+    trimEdges(
+      inlineNodes(items, dialect).filter((node) => dialect === 'article' || node.type !== 'image'),
+    )
   for (const value of tokens) {
     const token = value as MarkedToken | CalloutToken | VideoToken
     switch (token.type) {
@@ -304,19 +336,17 @@ function blockNodes(tokens: readonly Token[]): JSONContent[] {
       case 'def':
         break
       case 'paragraph':
-        out.push(...paragraphBlocks(inlineNodes(token.tokens)))
+        out.push(...paragraphBlocks(inlineNodes(token.tokens, dialect), dialect))
         break
       case 'text':
-        out.push(
-          ...paragraphBlocks(token.tokens ? inlineNodes(token.tokens) : inlineNodes([token])),
-        )
+        out.push(...paragraphBlocks(inlineNodes(token.tokens ?? [token], dialect), dialect))
         break
       case 'heading': {
-        const content = trimEdges(inlineNodes(token.tokens).filter((node) => node.type !== 'image'))
+        const top = dialect === 'article' ? 1 : 2
         out.push({
           type: 'heading',
-          attrs: { level: Math.min(Math.max(token.depth, 2), 6) },
-          content,
+          attrs: { level: Math.min(Math.max(token.depth, top), 6) },
+          content: flow(token.tokens),
         })
         break
       }
@@ -328,7 +358,7 @@ function blockNodes(tokens: readonly Token[]): JSONContent[] {
         })
         break
       case 'blockquote':
-        out.push({ type: 'blockquote', content: nonEmpty(blockNodes(token.tokens)) })
+        out.push({ type: 'blockquote', content: nonEmpty(blockNodes(token.tokens, dialect)) })
         break
       case 'list':
         out.push({
@@ -343,7 +373,7 @@ function blockNodes(tokens: readonly Token[]): JSONContent[] {
                   ...item.tokens,
                 ]
               : item.tokens
-            return { type: 'listItem', content: nonEmpty(listItemBlocks(tokens)) }
+            return { type: 'listItem', content: nonEmpty(listItemBlocks(tokens, dialect)) }
           }),
         })
         break
@@ -355,7 +385,7 @@ function blockNodes(tokens: readonly Token[]): JSONContent[] {
           content: [
             {
               type: 'paragraph',
-              content: trimEdges(inlineNodes(tokens).filter((node) => node.type !== 'image')),
+              content: flow(tokens),
             },
           ],
         })
@@ -379,14 +409,17 @@ function blockNodes(tokens: readonly Token[]): JSONContent[] {
         break
       case 'html':
         out.push(
-          ...paragraphBlocks([{ type: 'text', text: token.raw.trim().replace(/\s*\n\s*/g, ' ') }]),
+          ...paragraphBlocks(
+            [{ type: 'text', text: token.raw.trim().replace(/\s*\n\s*/g, ' ') }],
+            dialect,
+          ),
         )
         break
       case 'callout':
         out.push({
           type: 'callout',
           attrs: { kind: token.kind },
-          content: nonEmpty(blockNodes(token.tokens)),
+          content: nonEmpty(blockNodes(token.tokens, dialect)),
         })
         break
       case 'video':
@@ -401,7 +434,15 @@ function blockNodes(tokens: readonly Token[]): JSONContent[] {
 }
 
 /** 列表项里 marked 用 text 块表示紧凑段落，内含已解析的行内 token。 */
-function listItemBlocks(tokens: readonly Token[]): JSONContent[] {
+function listItemBlocks(tokens: readonly Token[], dialect: MarkdownDialect): JSONContent[] {
+  const blocks = listItemContent(tokens, dialect)
+  // 编辑器的列表项必须以段落开头：以代码块、标题或子列表开头时补一个空段落，保存时会被略去。
+  return dialect === 'article' && blocks.length && blocks[0]!.type !== 'paragraph'
+    ? [{ type: 'paragraph' }, ...blocks]
+    : blocks
+}
+
+function listItemContent(tokens: readonly Token[], dialect: MarkdownDialect): JSONContent[] {
   // 任务项前缀单独作为 text token 出现时，需要并入后面的段落。
   const [first, second, ...rest] = tokens
   if (
@@ -414,9 +455,9 @@ function listItemBlocks(tokens: readonly Token[]): JSONContent[] {
       ...second,
       tokens: [first, ...((second as { tokens?: Token[] }).tokens ?? [])],
     } as Token
-    return blockNodes([merged, ...rest])
+    return blockNodes([merged, ...rest], dialect)
   }
-  return blockNodes(tokens)
+  return blockNodes(tokens, dialect)
 }
 
 const nonEmpty = (blocks: JSONContent[]): JSONContent[] =>
@@ -447,9 +488,10 @@ function hoistVideos(blocks: JSONContent[]): JSONContent[] {
 }
 
 /** Markdown → 编辑器文档。 */
-export function markdownToDoc(source: string): JSONContent {
-  const tokens = markdown.lexer(source.replace(/\r\n?/g, '\n'))
-  return { type: 'doc', content: nonEmpty(hoistVideos(blockNodes(tokens))) }
+export function markdownToDoc(source: string, dialect: MarkdownDialect = 'blog'): JSONContent {
+  const parser = dialect === 'article' ? articleMarkdown : markdown
+  const tokens = parser.lexer(source.replace(/\r\n?/g, '\n'))
+  return { type: 'doc', content: nonEmpty(hoistVideos(blockNodes(tokens, dialect))) }
 }
 
 // ---------------------------------------------------------------------------
@@ -463,6 +505,8 @@ interface Segment {
   text: string
   marks: Mark[]
   hardBreak?: boolean
+  /** 行内图片的 Markdown，原样输出。 */
+  raw?: string
 }
 
 function orderedMarks(node: JSONContent): Mark[] {
@@ -480,12 +524,45 @@ const sameMarks = (a: Mark[], b: Mark[]) =>
 const intersect = (a: Mark[], b: Mark[]) =>
   a.filter((mark) => b.some((other) => sameMark(mark, other)))
 
+const PUNCT = /[\p{P}\p{S}]/u
+const isWord = (char: string | undefined) => !!char && !/\s/.test(char) && !PUNCT.test(char)
+
+/**
+ * 拆出不能留在标记里的边缘：空白，以及紧贴外侧文字的标点。
+ * `**重点：**后文` 在 CommonMark 里不会识别为粗体（中文写作很常见），把标点移到标记外：`**重点**：后文`。
+ */
+function splitEdges(
+  segment: Segment,
+  before: string | undefined,
+  after: string | undefined,
+): [string, string, string, string] {
+  const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(segment.text)!
+  let [, lead, core, trail] = match as unknown as [string, string, string, string]
+  if (segment.marks.some((mark) => mark.type !== 'link')) {
+    if (!trail && isWord(after)) {
+      const edge = /[\p{P}\p{S}]+$/u.exec(core)?.[0] ?? ''
+      trail = edge
+      core = core.slice(0, core.length - edge.length)
+    }
+    if (!lead && isWord(before)) {
+      const edge = /^[\p{P}\p{S}]+/u.exec(core)?.[0] ?? ''
+      lead = edge
+      core = core.slice(edge.length)
+    }
+  }
+  return [segment.text, lead, core, trail]
+}
+
 /** 行内节点 → 片段：合并同标记的相邻文字，把标记边缘的空白移出标记（`** 粗体**` 在 Markdown 里无效）。 */
 function segments(nodes: readonly JSONContent[]): Segment[] {
   const raw: Segment[] = []
   for (const node of nodes) {
     if (node.type === 'hardBreak') raw.push({ text: '', marks: [], hardBreak: true })
-    else if (node.type === 'text' && node.text) {
+    else if (node.type === 'image') {
+      // 图片可能在表格里，「|」要转义。
+      const image = imageToMarkdown(node.attrs).replace(/\|/g, '\\|')
+      if (attrString(node.attrs?.src)) raw.push({ text: '', marks: orderedMarks(node), raw: image })
+    } else if (node.type === 'text' && node.text) {
       const marks = orderedMarks(node)
       const code = marks.some((mark) => mark.type === 'code')
       raw.push({
@@ -497,22 +574,26 @@ function segments(nodes: readonly JSONContent[]): Segment[] {
   const merged: Segment[] = []
   for (const segment of raw) {
     const last = merged.at(-1)
-    if (last && !last.hardBreak && !segment.hardBreak && sameMarks(last.marks, segment.marks))
-      last.text += segment.text
+    const plain = last && !last.hardBreak && !last.raw && !segment.hardBreak && !segment.raw
+    if (plain && sameMarks(last.marks, segment.marks)) last.text += segment.text
     else merged.push({ ...segment })
   }
   const split: Segment[] = []
   merged.forEach((segment, index) => {
     if (
       segment.hardBreak ||
+      segment.raw ||
       !segment.marks.length ||
       segment.marks.some((mark) => mark.type === 'code')
     ) {
       split.push(segment)
       return
     }
-    const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(segment.text)!
-    const [, lead, core, trail] = match
+    const [, lead, core, trail] = splitEdges(
+      segment,
+      merged[index - 1]?.text.at(-1),
+      merged[index + 1]?.text[0],
+    )
     const prev = merged[index - 1]?.hardBreak ? [] : (merged[index - 1]?.marks ?? [])
     const next = merged[index + 1]?.hardBreak ? [] : (merged[index + 1]?.marks ?? [])
     if (lead) split.push({ text: lead, marks: intersect(segment.marks, prev) })
@@ -524,12 +605,17 @@ function segments(nodes: readonly JSONContent[]): Segment[] {
 
 const WORD = /[\p{L}\p{N}]/u
 
-/** 文字转义：只转义会被 Markdown 误读的字符。 */
-export function escapeText(text: string): string {
+/**
+ * 文字转义：只转义会被 Markdown 误读的字符。
+ * looseBrackets：方括号只在会构成链接或引用定义时转义，[S1] 保持原样。
+ */
+export function escapeText(text: string, looseBrackets = false): string {
   let out = ''
   for (let index = 0; index < text.length; index++) {
     const char = text[index]!
-    if ('\\`*~[]<|'.includes(char)) out += '\\' + char
+    if (looseBrackets && (char === '[' || char === ']'))
+      out += char === ']' && /[(:]/.test(text[index + 1] ?? '') ? '\\]' : char
+    else if ('\\`*~[]<|'.includes(char)) out += '\\' + char
     else if (char === '_') {
       const prev = text[index - 1] ?? ''
       const next = text[index + 1] ?? ''
@@ -560,6 +646,7 @@ function linkDestination(href: string): string {
     .replace(/\)/g, '%29')
     .replace(/</g, '%3C')
     .replace(/>/g, '%3E')
+    .replace(/\|/g, '%7C')
 }
 
 function linkTitle(title: unknown): string {
@@ -606,7 +693,7 @@ function closeMark(mark: Mark): string {
 /** 行内内容 → Markdown；hardBreak 输出为「\」加换行。 */
 export function inlineToMarkdown(
   nodes: readonly JSONContent[] = [],
-  options: { breaks?: 'hard' | 'space' } = {},
+  options: { breaks?: 'hard' | 'space'; table?: boolean; dialect?: MarkdownDialect } = {},
 ): string {
   let out = ''
   let active: Mark[] = []
@@ -628,9 +715,15 @@ export function inlineToMarkdown(
       out = openMark(mark, out)
       active.push(mark)
     }
-    out += segment.marks.some((mark) => mark.type === 'code')
-      ? codeSpan(segment.text)
-      : escapeText(segment.text)
+    if (segment.raw) out += segment.raw
+    else if (segment.marks.some((mark) => mark.type === 'code')) {
+      // 表格里的「|」即使在行内代码中也会切分单元格。
+      const code = codeSpan(segment.text)
+      out += options.table ? code.replace(/\|/g, '\\|') : code
+    } else {
+      const inLink = marks.some((mark) => mark.type === 'link')
+      out += escapeText(segment.text, options.dialect === 'article' && !inLink)
+    }
   }
   closeTo(0)
   return out
@@ -696,21 +789,21 @@ function isTightList(list: JSONContent): boolean {
   })
 }
 
-function listToMarkdown(list: JSONContent, alternate: boolean): string {
+function listToMarkdown(list: JSONContent, alternate: boolean, dialect: MarkdownDialect): string {
   const ordered = list.type === 'orderedList'
   const start = Number(list.attrs?.start ?? 1) || 1
   const tight = isTightList(list)
   return (list.content ?? [])
     .map((item, index) => {
       const marker = ordered ? `${start + index}${alternate ? ')' : '.'} ` : alternate ? '* ' : '- '
-      const body = blocksToMarkdown(item.content ?? [], tight ? '\n' : '\n\n')
+      const body = blocksToMarkdown(item.content ?? [], dialect, tight ? '\n' : '\n\n')
       const lines = indent(body, ' '.repeat(marker.length)).slice(marker.length)
       return marker + (body ? lines : '')
     })
     .join(tight ? '\n' : '\n\n')
 }
 
-function tableToMarkdown(table: JSONContent): string {
+function tableToMarkdown(table: JSONContent, dialect: MarkdownDialect): string {
   const rows = table.content ?? []
   const width = Math.max(
     1,
@@ -720,7 +813,9 @@ function tableToMarkdown(table: JSONContent): string {
   )
   const cellText = (cell: JSONContent) =>
     (cell.content ?? [])
-      .map((block) => inlineToMarkdown(block.content ?? [], { breaks: 'space' }))
+      .map((block) =>
+        inlineToMarkdown(block.content ?? [], { breaks: 'space', table: true, dialect }),
+      )
       .filter(Boolean)
       .join(' ')
       .trim()
@@ -753,13 +848,20 @@ function tableToMarkdown(table: JSONContent): string {
   return [line(cells[0] ?? []), line(divider), ...cells.slice(1).map(line)].join('\n')
 }
 
-function blockToMarkdown(node: JSONContent, previous: JSONContent | undefined): string {
+function blockToMarkdown(
+  node: JSONContent,
+  previous: JSONContent | undefined,
+  dialect: MarkdownDialect,
+): string {
   switch (node.type) {
     case 'paragraph':
-      return escapeLineStarts(inlineToMarkdown(node.content).replace(/^(?:\\\n)+|(?:\\\n)+$/g, ''))
+      return escapeLineStarts(
+        inlineToMarkdown(node.content, { dialect }).replace(/^(?:\\\n)+|(?:\\\n)+$/g, ''),
+      )
     case 'heading': {
-      const level = Math.min(Math.max(Number(node.attrs?.level) || 2, 2), 6)
-      const text = inlineToMarkdown(node.content, { breaks: 'space' })
+      const top = dialect === 'article' ? 1 : 2
+      const level = Math.min(Math.max(Number(node.attrs?.level) || 2, top), 6)
+      const text = inlineToMarkdown(node.content, { breaks: 'space', dialect })
         .replace(/^[ \t]+/, '')
         .replace(/(\s)(#+)\s*$/, '$1\\$2')
       return text ? `${'#'.repeat(level)} ${text}` : ''
@@ -772,7 +874,7 @@ function blockToMarkdown(node: JSONContent, previous: JSONContent | undefined): 
       return `${fence}${language}\n${text}${text && !text.endsWith('\n') ? '\n' : ''}${fence}`
     }
     case 'blockquote': {
-      const body = blocksToMarkdown(node.content ?? [])
+      const body = blocksToMarkdown(node.content ?? [], dialect)
       return body
         .split('\n')
         .map((line) => (line ? `> ${line}` : '>'))
@@ -780,11 +882,11 @@ function blockToMarkdown(node: JSONContent, previous: JSONContent | undefined): 
     }
     case 'bulletList':
     case 'orderedList':
-      return listToMarkdown(node, previous?.type === node.type)
+      return listToMarkdown(node, previous?.type === node.type, dialect)
     case 'listItem':
-      return blocksToMarkdown(node.content ?? [])
+      return blocksToMarkdown(node.content ?? [], dialect)
     case 'table':
-      return tableToMarkdown(node)
+      return tableToMarkdown(node, dialect)
     case 'horizontalRule':
       return '---'
     case 'image':
@@ -795,21 +897,26 @@ function blockToMarkdown(node: JSONContent, previous: JSONContent | undefined): 
         : 'note'
       const inner = blocksToMarkdown(
         (node.content ?? []).filter((child) => child.type !== 'video' && child.type !== 'callout'),
+        dialect,
       )
       return `:::${kind}\n${inner}\n:::`
     }
     case 'video':
       return videoToMarkdown(node.attrs as Partial<VideoAttrs>)
     default:
-      return node.content ? blocksToMarkdown(node.content) : ''
+      return node.content ? blocksToMarkdown(node.content, dialect) : ''
   }
 }
 
-function blocksToMarkdown(nodes: readonly JSONContent[], separator = '\n\n'): string {
+function blocksToMarkdown(
+  nodes: readonly JSONContent[],
+  dialect: MarkdownDialect,
+  separator = '\n\n',
+): string {
   const parts: string[] = []
   let previous: JSONContent | undefined
   for (const node of nodes) {
-    const text = blockToMarkdown(node, previous)
+    const text = blockToMarkdown(node, previous, dialect)
     if (text.trim()) {
       parts.push(text)
       previous = node
@@ -819,8 +926,8 @@ function blocksToMarkdown(nodes: readonly JSONContent[], separator = '\n\n'): st
 }
 
 /** 编辑器文档 → Markdown（末尾不带换行）。 */
-export function docToMarkdown(doc: JSONContent): string {
-  return blocksToMarkdown(doc.content ?? [])
+export function docToMarkdown(doc: JSONContent, dialect: MarkdownDialect = 'blog'): string {
+  return blocksToMarkdown(doc.content ?? [], dialect)
 }
 
 /** 规范化：解析再序列化，用于加载文章时得到与编辑器一致的基准。 */

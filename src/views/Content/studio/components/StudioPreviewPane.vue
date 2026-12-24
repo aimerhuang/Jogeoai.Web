@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CircleAlert, Loader2, RotateCcw } from 'lucide-vue-next'
+import { CircleAlert, Download, Loader2, RotateCcw } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import type { ArticleDetail } from '@/api/content'
 import { tagClass } from '@/components/common/tag'
@@ -11,17 +11,17 @@ import { ARTICLE_UNIT_CREDITS } from '../../shared'
 import { isTerminal, reservationText, type StudioGeneration } from '../logic'
 
 /**
- * 第 2 步右栏：任务成功后只读预览文章当前版本，编辑、发布与导出 Markdown 在文章详情页。
- * 富文本编辑、插入图片、智能微调与 docx 导出属于子任务 D，尚无后端支撑：本页不放对应控件，
- * 只在底部用一行「即将上线」说明，不做假编辑。
+ * 第 2 步右栏：任务成功后只读预览文章当前版本。「发布」进入文章详情页并直接打开富文本编辑（query edit=1），
+ * 编辑保存与关联发布链接在详情页完成；「导出」直接下载当前版本的 Word 文档。
  */
 const props = defineProps<{
   generation: StudioGeneration | null
   article: ArticleDetail | null
   articleLoading: boolean
   articleError: string
+  exporting: boolean
 }>()
-const emit = defineEmits<{ regenerate: []; reloadArticle: [] }>()
+const emit = defineEmits<{ regenerate: []; reloadArticle: []; export: [] }>()
 
 const status = computed(() => props.generation?.status ?? null)
 const done = computed(() => isTerminal(status.value))
@@ -49,19 +49,30 @@ const failureText = computed(() => {
           {{ formatNumber(version.contentLength) }} 字
         </span>
       </template>
-      <Button
-        v-if="article"
-        :variant="failed ? 'outline' : 'default'"
-        size="sm"
-        class="ml-auto"
-        as-child
-      >
-        <RouterLink
-          :to="{ name: 'ContentDetail', params: { articleId: article.article.articleId } }"
+      <div v-if="article" class="ml-auto flex items-center gap-2">
+        <Button
+          v-if="version"
+          variant="outline"
+          size="sm"
+          title="导出为 Word 文档（.docx）"
+          :disabled="exporting"
+          @click="emit('export')"
         >
-          去详情页编辑与发布
-        </RouterLink>
-      </Button>
+          <Loader2 v-if="exporting" class="animate-spin" />
+          <Download v-else />导出
+        </Button>
+        <Button :variant="failed ? 'outline' : 'default'" size="sm" as-child>
+          <RouterLink
+            :to="{
+              name: 'ContentDetail',
+              params: { articleId: article.article.articleId },
+              query: { edit: '1' },
+            }"
+          >
+            发布
+          </RouterLink>
+        </Button>
+      </div>
     </header>
 
     <div class="flex-1 overflow-y-auto px-5 py-6 sm:px-8">
@@ -108,12 +119,5 @@ const failureText = computed(() => {
         </article>
       </template>
     </div>
-
-    <footer
-      class="flex flex-wrap items-center gap-2 border-t px-4 py-2.5 text-xs text-muted-foreground"
-    >
-      <span :class="tagClass()">即将上线</span>
-      在本页直接编辑、插入图片、智能微调和导出 docx
-    </footer>
   </section>
 </template>

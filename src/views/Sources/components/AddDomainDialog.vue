@@ -118,7 +118,7 @@ function onOpenChange(value: boolean) {
           <CircleAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <p>
             新增域名需要重新分析后生效，概览、可见度分析中的「自有引用」统计会随之更新；该域名下被
-            AI 引用的链接会自动登记为信源并开启追踪，每条每天消耗 10 积分。
+            AI 引用的链接会自动登记为信源并开启追踪，不消耗积分。
           </p>
         </div>
 

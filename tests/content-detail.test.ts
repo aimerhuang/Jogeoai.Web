@@ -6,9 +6,12 @@ import { ApiError } from '../src/utils/request'
 import {
   buildEditRequest,
   buildLinkRequest,
+  checkLinkRows,
+  DOCX_MIME,
   citationResult,
   exportFileName,
-  insertLink,
+  publicationPlatform,
+  splitPastedLinks,
   linkErrorText,
   lengthLabel,
   mapTagNames,
@@ -16,12 +19,10 @@ import {
   sanitizeKeywords,
   strategyLabel,
   styleLabel,
-  toggleHeading,
-  toggleLinePrefix,
   trackingState,
   trendSlots,
   validateEditRequest,
-  validateLinkForm,
+  validateLinkUrl,
   versionKindLabel,
   versionOptionLabel,
   type ArticleVersion,
@@ -139,6 +140,9 @@ function fakeApi(initial: ArticleDetail) {
     ),
     disablePublicationLink: vi.fn<ArticleDetailApi['disablePublicationLink']>(async () => ({})),
     exportMarkdown: vi.fn<ArticleDetailApi['exportMarkdown']>(async () => new Blob(['# t'])),
+    exportDocx: vi.fn<ArticleDetailApi['exportDocx']>(
+      async () => new Blob(['docx'], { type: DOCX_MIME }),
+    ),
     monitoringSummary: vi.fn<ArticleDetailApi['monitoringSummary']>(async () => summary()),
     monitoringEvidence: vi.fn<ArticleDetailApi['monitoringEvidence']>(async () => ({
       items: [],
@@ -315,6 +319,7 @@ describe('展示文案', () => {
     expect(exportFileName('  多个   空格\t标题 ')).toBe('多个 空格 标题.md')
     expect(exportFileName('\u0000..')).toBe('article.md')
     expect(exportFileName('')).toBe('article.md')
+    expect(exportFileName('选型指南', 'docx')).toBe('选型指南.docx')
     expect(exportFileName('长'.repeat(120))).toBe(`${'长'.repeat(80)}.md`)
   })
 })
@@ -386,23 +391,43 @@ describe('追踪状态与链接表单', () => {
     expect(pending.hint).toBe('登记发布链接后自动开启追踪')
   })
 
-  it('只接受 http(s) 链接；请求不带 ownershipMatch，空渠道为 null', () => {
-    expect(validateLinkForm({ url: '', channel: '', publishedAt: '' })).toBe('请输入发布链接')
+  it('只接受 http(s) 链接；请求按域名带平台，不带 ownershipMatch', () => {
+    expect(validateLinkUrl('')).toBe('请输入发布链接')
+    expect(validateLinkUrl('javascript:alert(1)')).toContain('http')
+    expect(buildLinkRequest(' https://zhuanlan.zhihu.com/p/1 ', 'version-2')).toEqual({
+      url: 'https://zhuanlan.zhihu.com/p/1',
+      channel: '知乎',
+      articleVersionId: 'version-2',
+    })
+  })
+
+  it('平台按域名（含子域名）识别，识别不出时为 null', () => {
+    expect(publicationPlatform('https://mp.weixin.qq.com/s/abc')).toBe('微信公众号')
+    expect(publicationPlatform('https://WWW.Sohu.com/a/1')).toBe('搜狐号')
+    expect(publicationPlatform('https://notzhihu.com/p/1')).toBeNull()
+    expect(publicationPlatform('https://zhihu.com.evil.example/p/1')).toBeNull()
+    expect(publicationPlatform('zhihu.com/p/1')).toBeNull()
+  })
+
+  it('多行检查：忽略空行，逐行标出格式错误与重复；粘贴多个链接时拆行', () => {
     expect(
-      validateLinkForm({ url: 'javascript:alert(1)', channel: '', publishedAt: '' }),
-    ).toContain('http')
-    expect(
-      validateLinkForm({ url: 'https://a.example/p', channel: 'x'.repeat(65), publishedAt: '' }),
-    ).toContain('64')
-    const request = buildLinkRequest(
-      { url: ' https://zhuanlan.zhihu.com/p/1 ', channel: ' ', publishedAt: '2026-10-18' },
-      'version-2',
-    )
-    expect(request).not.toHaveProperty('ownershipMatch')
-    expect(request.url).toBe('https://zhuanlan.zhihu.com/p/1')
-    expect(request.channel).toBeNull()
-    expect(request.articleVersionId).toBe('version-2')
-    expect(typeof request.publishedAt).toBe('string')
+      checkLinkRows([
+        'https://a.example/1',
+        ' ',
+        'abc',
+        ' https://a.example/1 ',
+        'https://b.example/2',
+      ]),
+    ).toEqual({
+      urls: ['https://a.example/1', 'https://b.example/2'],
+      errors: ['', '', '请输入以 http:// 或 https:// 开头的公开链接', '与前面的链接重复', ''],
+    })
+    expect(splitPastedLinks('https://a.example/1\nhttps://b.example/2 ')).toEqual([
+      'https://a.example/1',
+      'https://b.example/2',
+    ])
+    expect(splitPastedLinks('https://a.example/1')).toEqual([])
+    expect(splitPastedLinks('标题 https://a.example/1')).toEqual([])
   })
 
   it('登记错误码映射为中文提示', () => {
@@ -413,19 +438,6 @@ describe('追踪状态与链接表单', () => {
     expect(
       linkErrorText(new ApiError('发布渠道不能超过 64 个字符。', 400, 'INVALID_PUBLICATION_LINK')),
     ).toBe('发布渠道不能超过 64 个字符。')
-  })
-})
-
-describe('编辑器插入辅助', () => {
-  it('列表、标题按行切换，链接选中地址占位', () => {
-    expect(toggleLinePrefix('a\nb', 0, 3, 'bullet').text).toBe('- a\n- b')
-    expect(toggleLinePrefix('- a\n- b', 0, 7, 'bullet').text).toBe('a\nb')
-    expect(toggleLinePrefix('x\na\nb', 2, 5, 'ordered').text).toBe('x\n1. a\n2. b')
-    expect(toggleHeading('标题', 0, 0).text).toBe('## 标题')
-    expect(toggleHeading('## 标题', 0, 0).text).toBe('标题')
-    const link = insertLink('看这里', 0, 3)
-    expect(link.text).toBe('[看这里](https://)')
-    expect(link.text.slice(link.start, link.end)).toBe('https://')
   })
 })
 
@@ -444,12 +456,7 @@ describe('详情状态流（假接口）', () => {
     const api = fakeApi(detail({ monitorStatus: 'inactive' }))
     const { state, scope } = mount(api)
     await settle()
-    const failure = await state.addLink({
-      url: 'https://a.example/post',
-      channel: '知乎',
-      publishedAt: '',
-    })
-    expect(failure).toBeNull()
+    expect(await state.addLinks(['https://a.example/post'])).toEqual([])
     expect(api.addPublicationLink).toHaveBeenCalledTimes(1)
     const body = api.addPublicationLink.mock.calls[0]![2]
     expect(body).not.toHaveProperty('ownershipMatch')
@@ -461,9 +468,7 @@ describe('详情状态流（假接口）', () => {
     const active = fakeApi(detail({ monitorStatus: 'active' }))
     const second = mount(active)
     await settle()
-    expect(
-      await second.state.addLink({ url: 'https://a.example/2', channel: '', publishedAt: '' }),
-    ).toBeNull()
+    expect(await second.state.addLinks(['https://a.example/2'])).toEqual([])
     expect(active.addPublicationLink).toHaveBeenCalledTimes(1)
     expect(active.setMonitor).not.toHaveBeenCalled()
     second.scope.stop()
@@ -479,12 +484,7 @@ describe('详情状态流（假接口）', () => {
       )
     const { state, notify, scope } = mount(api)
     await settle()
-    const failure = await state.addLink({
-      url: 'https://a.example/post',
-      channel: '',
-      publishedAt: '',
-    })
-    expect(failure).toBeNull()
+    expect(await state.addLinks(['https://a.example/post'])).toEqual([])
     expect(state.monitorEnableFailed.value).toBe(true)
     expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('开启追踪失败'))
     expect(state.stage.value).toBe('publishing')
@@ -499,10 +499,67 @@ describe('详情状态流（假接口）', () => {
     )
     const { state, scope } = mount(api)
     await settle()
-    expect(await state.addLink({ url: 'https://a.example/x', channel: '', publishedAt: '' })).toBe(
-      '该链接已登记在其他文章',
-    )
+    expect(await state.addLinks(['https://a.example/x'])).toEqual([
+      { url: 'https://a.example/x', message: '该链接已登记在其他文章' },
+    ])
     expect(api.setMonitor).not.toHaveBeenCalled()
+    scope.stop()
+  })
+
+  it('一次关联多条：逐条登记，只开启一次追踪；失败的单独返回，不影响其余', async () => {
+    const api = fakeApi(detail({ monitorStatus: 'inactive' }))
+    api.addPublicationLink
+      .mockResolvedValueOnce({ linkId: 'l1' } as ArticlePublicationLink)
+      .mockRejectedValueOnce(new ApiError('x', 409, 'DUPLICATE_PUBLICATION_URL'))
+    const { state, notify, scope } = mount(api)
+    await settle()
+    const failures = await state.addLinks([
+      'https://zhuanlan.zhihu.com/p/1',
+      'https://a.example/taken',
+      'https://www.sohu.com/a/3',
+    ])
+    expect(failures).toEqual([
+      { url: 'https://a.example/taken', message: '该链接已登记在其他文章' },
+    ])
+    expect(api.addPublicationLink.mock.calls.map((call) => call[2].channel)).toEqual([
+      '知乎',
+      null,
+      '搜狐号',
+    ])
+    expect(api.setMonitor).toHaveBeenCalledTimes(1)
+    expect(notify.success).toHaveBeenCalledWith('已关联 2 条链接，1 条失败，已开启追踪')
+    expect(state.busyAction.value).toBe('')
+    scope.stop()
+  })
+
+  it('登记途中离开页面：不再登记剩余链接，也不开启追踪', async () => {
+    const api = fakeApi(detail({ monitorStatus: 'inactive' }))
+    const { state, scope } = mount(api)
+    await settle()
+    api.addPublicationLink.mockImplementationOnce(async () => {
+      scope.stop()
+      return { linkId: 'l1' } as ArticlePublicationLink
+    })
+    expect(await state.addLinks(['https://a.example/1', 'https://a.example/2'])).toEqual([])
+    expect(api.addPublicationLink).toHaveBeenCalledTimes(1)
+    expect(api.setMonitor).not.toHaveBeenCalled()
+  })
+
+  it('导出：默认按钮下载 .docx；旧 API 返回 Markdown 时提示而不保存；Markdown 仍可导出', async () => {
+    const api = fakeApi(detail())
+    const download = vi.fn()
+    const { state, notify, scope } = mount(api, { download })
+    await settle()
+    await state.exportArticle('docx')
+    expect(api.exportDocx).toHaveBeenCalledWith(SITE_ID, ARTICLE_ID)
+    expect(download.mock.calls[0]![1]).toMatch(/\.docx$/)
+    api.exportDocx.mockResolvedValueOnce(new Blob(['# t'], { type: 'text/markdown' }))
+    await state.exportArticle('docx')
+    expect(download).toHaveBeenCalledTimes(1)
+    expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('API 未更新'))
+    await state.exportArticle('markdown')
+    expect(download.mock.calls[1]![1]).toMatch(/\.md$/)
+    expect(state.exporting.value).toBe(false)
     scope.stop()
   })
 
@@ -660,7 +717,7 @@ describe('withCitation 选项（列表行操作弹框复用）', () => {
     const { state, scope } = mount(api)
     await settle()
     expect(api.monitoringSummary).toHaveBeenCalledTimes(1)
-    await state.addLink({ url: 'https://a.example/post', channel: '', publishedAt: '' })
+    await state.addLinks(['https://a.example/post'])
     await settle()
     expect(api.monitoringSummary).toHaveBeenCalledTimes(2)
     scope.stop()
@@ -670,9 +727,7 @@ describe('withCitation 选项（列表行操作弹框复用）', () => {
     const { state, scope } = mount(api, { withCitation: false })
     await settle()
     expect(state.detail.value).toBeDefined()
-    expect(await state.addLink({ url: 'https://a.example/x', channel: '', publishedAt: '' })).toBe(
-      null,
-    )
+    expect(await state.addLinks(['https://a.example/x'])).toEqual([])
     expect(await state.disableLink('link-1')).toBe(true)
     await settle()
     expect(api.monitoringSummary).not.toHaveBeenCalled()
