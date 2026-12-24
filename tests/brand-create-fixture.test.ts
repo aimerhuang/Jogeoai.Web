@@ -46,7 +46,8 @@ describe('品牌创建页面夹具合同', () => {
       'BRAND_CREATE_IDEMPOTENCY_CONFLICT',
     )
     expect(call('GET', `/sites/${second.body.siteId}`).body.primaryDomain).toBeNull()
-    expect(call('GET', `/sites/${second.body.siteId}/targets`).body.items).toEqual([])
+    const targets = call('GET', `/sites/${second.body.siteId}/targets`).body
+    expect(targets.platforms.some((item: { enabled: boolean }) => item.enabled)).toBe(false)
   })
   it('官网清空后返回null；第三方来源不自动作为官网', async () => {
     const { call } = await fixture()

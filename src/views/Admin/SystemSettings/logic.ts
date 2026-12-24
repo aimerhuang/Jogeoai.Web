@@ -18,8 +18,7 @@ export const ROUNDS: ReadonlyArray<{ key: RoundKey; label: string; scope: string
   {
     key: 'mainLocalTime',
     label: '每日监控时刻',
-    scope:
-      '每日监控主计划（官方接口与国外大模型）和国内手机 App 计划都在这一时刻开始，同一轮合并判断积分。',
+    scope: '国内与国外大模型的每日监控都在这一时刻开始，同一轮合并判断积分。',
   },
 ]
 export const roundLabel = (key: RoundKey) => ROUNDS.find((round) => round.key === key)!.label
@@ -106,12 +105,12 @@ export function isDefault(times: MonitoringRoundTimes, defaults: MonitoringRound
   return ROUNDS.every((round) => times[round.key].trim() === defaults[round.key])
 }
 
-/** 确认框里的影响说明（只有一个时刻，改了就同时影响官方接口与国内手机 App）。 */
+/** 确认框里的影响说明（只有一个时刻，改了就同时影响国内与国外大模型）。 */
 export function impactLines(): string[] {
   return [
-    '作用于所有团队、所有品牌的每日监控主计划与国内手机 App 计划（含已暂停的），按各品牌自己的时区执行；免费体检、公开品牌榜与自建计划不受影响。',
+    '作用于所有团队、所有品牌的每日监控计划（含已暂停的，国内与国外大模型相同），按各品牌自己的时区执行；免费体检、公开品牌榜与自建计划不受影响。',
     '已有品牌从下一个时隙起按新时刻执行：今天还没执行的今天按新时刻执行（新时刻已过则立即补这一次），今天已执行的从明天开始。',
-    '国内手机 App 在途周期的截止时间会同步移到新时刻（改早不会丢掉一轮）。',
+    '国内平台在途任务的截止时间会随新时刻同步调整（改早不会丢掉一轮）。',
     '保存写入审计日志；其他服务实例最多 30 秒后在展示上看到新时刻。',
   ]
 }
@@ -120,7 +119,7 @@ export function impactLines(): string[] {
 export function saveSuccessMessage(result: MonitoringRoundTimesSaveResult): string {
   const plans = Number(result.alignedPlanCount) || 0
   const tasks = Number(result.adjustedTaskCount) || 0
-  return `已保存：对齐了 ${plans} 个系统监控计划，${tasks} 个国内手机 App 任务的截止时间移到了新时刻。`
+  return `已保存：对齐了 ${plans} 个系统监控计划，${tasks} 个国内平台任务的截止时间随之调整。`
 }
 
 /** 两次读取的设置是否相同（时刻与最后修改时间都相同）。 */

@@ -24,7 +24,7 @@ export const MAX_RANGE_DAYS = 366
 /** 快捷项（滚动窗口，与概览口径一致）或自定义当地日期区间（YYYY-MM-DD，含首尾）。 */
 export type RangeSelection = { preset: Preset } | { from: string; to: string }
 
-/** 报表一律按全渠道口径，旧链接里的 collectionScope、device 被忽略并在首次同步时从地址栏移除。 */
+/** 报表一律按平台合并；旧链接里的采集渠道参数被忽略，首次进入时从地址栏移除。 */
 export interface InsightsFilters {
   range: RangeSelection
   promptIds: string[]
@@ -60,12 +60,16 @@ export function rangeDays(from: string, to: string): number | null {
   return start && end ? end.compare(start) + 1 : null
 }
 
-/** 自定义区间校验：格式有效、结束不早于开始、跨度不超过 366 天；通过返回 null。 */
-export function customRangeError(from: string, to: string): string | null {
+/** 自定义区间校验：格式有效、结束不早于开始、跨度不超过上限（默认 366 天）；通过返回 null。 */
+export function customRangeError(
+  from: string,
+  to: string,
+  maxDays = MAX_RANGE_DAYS,
+): string | null {
   const days = rangeDays(from, to)
   if (days === null) return '日期格式无效'
   if (days < 1) return '结束日期不能早于开始日期'
-  if (days > MAX_RANGE_DAYS) return `时间范围不能超过 ${MAX_RANGE_DAYS} 天`
+  if (days > maxDays) return `时间范围不能超过 ${maxDays} 天`
   return null
 }
 

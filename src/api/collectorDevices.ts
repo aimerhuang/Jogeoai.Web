@@ -28,8 +28,9 @@ const nodePath = (id: string) => `${root}/nodes/${encodeURIComponent(id)}`
 export const collectorDevicesApi = {
   nodes: (signal?: AbortSignal) => request.get<Terminal[]>(`${root}/nodes`, { signal }),
   devices: (signal?: AbortSignal) => request.get<Device[]>(`${root}/devices`, { signal }),
-  bindings: (nodeId: string, signal?: AbortSignal) =>
-    request.get<Binding[]>(`${root}/bindings`, { params: { nodeId }, signal }),
+  /** 省略 nodeId 时返回全部终端的绑定。 */
+  bindings: (nodeId?: string, signal?: AbortSignal) =>
+    request.get<Binding[]>(`${root}/bindings`, { params: nodeId ? { nodeId } : {}, signal }),
   setBindingEnabled: (id: string, enabled: boolean) =>
     request.post<Schema<'AppBindingChange'>>(
       `${root}/bindings/${encodeURIComponent(id)}/${enabled ? 'resume' : 'disable'}`,

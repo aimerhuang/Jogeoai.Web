@@ -1,13 +1,22 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronRight, Smartphone } from 'lucide-vue-next'
+import { ChevronRight, Globe, Smartphone } from 'lucide-vue-next'
 import type { Device, Terminal } from '@/api/collectorDevices'
 import { tagClass } from '@/components/common/tag'
-import { deviceDuration, deviceReportStale, deviceStatus, displayDate } from '../logic'
+import {
+  deviceDuration,
+  deviceReportStale,
+  deviceStatus,
+  displayDate,
+  terminalTerms,
+  type TerminalKind,
+} from '../logic'
 import StateTag from './StateTag.vue'
 const props = defineProps<{
   device: Device
   terminal: Terminal | null
+  /** 按绑定推断的类型；未知时为 null。 */
+  kind: TerminalKind | null
   now: number
   /** 当前设置的心跳间隔（秒）；读不到时不传，按 60 秒推算。 */
   heartbeatSeconds?: number | string | null
@@ -22,13 +31,17 @@ defineEmits<{ open: [] }>()
         class="flex items-center gap-2 break-all text-left font-medium hover:text-primary hover:underline"
         @click="$emit('open')"
       >
-        <Smartphone class="size-4 shrink-0 text-muted-foreground" />{{ device.deviceId }}
+        <component
+          :is="kind === 'web' ? Globe : Smartphone"
+          class="size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />{{ device.deviceId }}
       </button>
       <p v-if="!terminal" class="ml-6 mt-1 text-xs text-muted-foreground">
         {{ device.nodeName || device.nodeId }}
       </p>
       <p v-if="device.androidVersion" class="ml-6 text-xs text-muted-foreground">
-        Android {{ device.androidVersion }}
+        {{ kind === 'web' ? device.androidVersion : `Android ${device.androidVersion}` }}
       </p>
     </td>
     <td class="px-3 py-3">
@@ -53,7 +66,7 @@ defineEmits<{ open: [] }>()
         v-if="deviceReportStale(terminal?.lastSeenAt, device.lastReportedAt, heartbeatSeconds)"
         class="text-xs text-muted-foreground"
       >
-        近期未上报此模拟器
+        近期未上报此{{ terminalTerms(kind).device }}
       </p>
     </td>
     <td class="px-3 py-3 tabular-nums">

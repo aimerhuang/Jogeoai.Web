@@ -89,8 +89,8 @@ const pendingSwitches = [
           <div v-if="cards.monitoring.engines.length" class="flex flex-wrap gap-2">
             <ModelMark
               v-for="engine in cards.monitoring.engines"
-              :key="engine.engine"
-              :engine="engine.engine"
+              :key="engine.platformKey"
+              :engine="engine.platformKey"
               size="lg"
             />
           </div>

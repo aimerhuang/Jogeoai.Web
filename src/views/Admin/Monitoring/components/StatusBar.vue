@@ -3,15 +3,16 @@ import { computed } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { tagClass } from '@/components/common/tag'
-import type { AppCapacityQueue, CloroPool } from '@/api/adminMonitoring'
+import type { CloroPool, CollectionCapacity } from '@/api/adminMonitoring'
 import { formatNumber } from '@/utils/format'
 import { resolveModelName } from '@/utils/modelName'
+import ChannelBadge from '@/views/Admin/components/ChannelBadge.vue'
 import { capacityRows, formatTime, poolCounts, poolStatus } from '../logic'
 import type { StatusSource } from '../useMonitoringStatus'
 
 const props = defineProps<{
   pool: StatusSource<CloroPool>
-  capacity: StatusSource<AppCapacityQueue[]>
+  capacity: StatusSource<CollectionCapacity[]>
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 
@@ -69,10 +70,10 @@ const stale = '刷新失败，显示上一份数据'
       </template>
     </div>
 
-    <!-- App 队列容量 -->
+    <!-- 采集容量：每个「平台 + 渠道」一行 -->
     <div class="min-w-0">
       <div class="flex h-7 items-center justify-between gap-2">
-        <h3 class="text-xs font-medium text-muted-foreground">App 队列容量</h3>
+        <h3 class="text-xs font-medium text-muted-foreground">采集容量</h3>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -87,10 +88,11 @@ const stale = '刷新失败，显示上一份数据'
         暂时无法获取
       </p>
       <p v-else-if="!capacity.data" class="mt-2 text-muted-foreground">加载中…</p>
-      <p v-else-if="!rows.length" class="mt-2 text-muted-foreground">没有 App 平台</p>
-      <div v-else class="mt-1 overflow-x-auto">
+      <p v-else-if="!rows.length" class="mt-2 text-muted-foreground">没有可显示的采集容量</p>
+      <!-- 每个平台最多两行，限高滚动，避免把页签内容推得太远。 -->
+      <div v-else class="mt-1 max-h-60 overflow-auto">
         <table class="w-full tabular-nums">
-          <thead class="text-xs text-muted-foreground">
+          <thead class="sticky top-0 bg-card text-xs text-muted-foreground">
             <tr class="border-b">
               <th scope="col" class="py-1.5 pr-3 text-left font-medium">平台</th>
               <th
@@ -122,12 +124,21 @@ const stale = '刷新失败，显示上一份数据'
           <tbody>
             <tr
               v-for="row in rows"
-              :key="row.platform"
+              :key="`${row.platformKey}:${row.channel}`"
               :title="`预计排不到 ${row.expectedUncollected}`"
             >
               <td class="py-1 pr-3">
-                {{ resolveModelName(row.platform) }}
-                <span v-if="!row.available" :class="tagClass('warn', 'ml-1.5')">入口停用</span>
+                <span class="flex flex-wrap items-center gap-1.5">
+                  {{ resolveModelName(row.platformKey) }}
+                  <ChannelBadge :channel="row.channel" />
+                  <span v-if="!row.available" :class="tagClass('warn')">入口停用</span>
+                  <span
+                    v-if="row.paused"
+                    :class="tagClass('warn')"
+                    :title="row.pauseReason ? `暂停原因：${row.pauseReason}` : undefined"
+                    >已暂停</span
+                  >
+                </span>
               </td>
               <td class="px-2 py-1 text-right sm:px-3">{{ row.waiting }}</td>
               <td class="px-2 py-1 text-right sm:px-3">{{ row.inProgress }}</td>

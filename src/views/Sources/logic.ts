@@ -168,7 +168,7 @@ export function hasRowFilters(filters: SourceFilters): boolean {
   )
 }
 
-/** 请求参数：collectionScope 固定 all（reportParams 补上），默认值不发。 */
+/** 请求参数：默认值不发。 */
 export function buildSourceParams(
   filters: SourceFilters,
   page: { cursor?: string; limit?: number } = {},

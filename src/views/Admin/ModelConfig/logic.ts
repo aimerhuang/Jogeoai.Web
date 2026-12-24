@@ -16,11 +16,20 @@ import type {
 import { CLORO_TEST_SECONDS } from '@/api/modelConfig'
 import type { CollectionChannel, CollectionChannelCode } from '@/api/collectionChannels'
 import type { ModelVisibility } from '@/api/modelVisibility'
+import type { PlatformRoute } from '@/api/platformRoutes'
 import type { TagTone } from '@/components/common/tag'
 import { formatDate } from '@/utils/format'
 import { DOMESTIC_ENGINES, INTERNATIONAL_ENGINES } from '@/utils/modelGroup'
 import { resolveModelName } from '@/utils/modelName'
 import { ApiError } from '@/utils/request'
+import {
+  activeChannel,
+  channelClosingImpact,
+  channelState,
+  routeChannelLabel,
+  SWITCH_HOURS_ERROR,
+  unavailableText,
+} from './routes'
 
 export const answerIds = [
   'doubao',
@@ -36,7 +45,7 @@ export const answerNames: Record<AnswerId, string> = {
   qwen: '千问',
   glm: '智谱清言',
   kimi: 'Kimi',
-  yuanbao: '元宝',
+  yuanbao: '腾讯元宝',
 }
 export const researchIds = [
   'openai-compatible',
@@ -57,7 +66,7 @@ const internationalEngines: readonly CloroModel[] = INTERNATIONAL_ENGINES
 export function isCloroModel(engine: string): engine is CloroModel {
   return (internationalEngines as readonly string[]).includes(engine)
 }
-/** 国内大模型引擎代码 → API 连接行；文心一言没有连接行。国外大模型统一经 Cloro 接入。 */
+/** 国内大模型引擎代码 → 官方接口连接行（只供公开行业榜单使用）；文心一言没有连接行。国外大模型统一经 Cloro 接入。 */
 const engineAnswerIds: Readonly<Record<string, AnswerId>> = {
   doubao: 'doubao',
   deepseek: 'deepseek',
@@ -82,7 +91,7 @@ export interface ModelRow {
   name: string
   /** 可见性视图；接口不可用时为空，页面不显示开关。 */
   visibility: ModelVisibility | null
-  /** 国内 API 连接行；国外大模型与文心一言为空。 */
+  /** 官方接口连接行；国外大模型与文心一言为空。 */
   answerId: AnswerId | null
 }
 /** 采集模型按「国内大模型 / 国外大模型」分组；分组、顺序与名称以可见性接口为准。 */
@@ -111,7 +120,7 @@ export function disableDescription(name: string, affectedBrands: number | string
       ? `当前有 ${count} 个品牌启用了该模型，这些品牌将停止采集它。`
       : '当前没有品牌启用该模型。'
   return [
-    `禁用后，${name}将从监控配置和提问平台选择中移除，所有渠道停止该模型的新采集与扣费。`,
+    `禁用后，${name}将从监控配置和提问平台选择中移除，并停止该模型的新采集与扣费。`,
     brands,
     '已采回答仍可查看并计入历史报表。重新启用后，各品牌按原配置自动恢复采集。',
   ].join('\n')
@@ -123,26 +132,9 @@ export function disableDescription(name: string, affectedBrands: number | string
 export function canBackfill(row: Pick<ModelRow, 'visibility'>): boolean {
   return row.visibility?.enabled === true
 }
-/** 补采前的确认说明（2026-12-17 起不限次数，按当前周期判断，不受采集端状态影响）。 */
-export function backfillDescription(name: string) {
-  return [
-    `检查用到「${name}」的品牌，该模型当前周期还没有采到结果的组合重新下发（API、App 与网页渠道），只补该模型：排队中、等待重试、失败或未生成的都会补；设备正在采集的跳过，平台暂停时照常排队、恢复后才会采集。`,
-    '积分不足、监控暂停、团队冻结、套餐不含该模型等限制照常生效。补采按每日监控口径扣品牌积分，采到才扣。不限次数，每次只补当时还缺的。',
-  ].join('\n')
-}
-// 结果展示与「全局补采」共用，见 src/views/Admin/backfill/logic.ts。
-export {
-  BACKFILL_REASON_LABELS,
-  backfillCell,
-  backfillReason,
-  backfillSummary,
-  type BackfillCell,
-  type BackfillStat,
-} from '@/views/Admin/backfill/logic'
-
 /** 页面展示的采集渠道；后端仍可能返回 cloro_android 等其他渠道，页面一律不展示。 */
 export type ShownChannel = Extract<CollectionChannelCode, 'api' | 'app' | 'web'>
-/** 采集渠道卡片的固定顺序、名称与说明；名称以页面为准。 */
+/** 「采集方式紧急开关」的固定顺序、名称与说明；名称以页面为准。 */
 export const channelOrder = ['api', 'app', 'web'] as const satisfies readonly ShownChannel[]
 export const channelNames: Record<ShownChannel, string> = {
   api: '国内 API 提问',
@@ -150,9 +142,9 @@ export const channelNames: Record<ShownChannel, string> = {
   web: '网页采集',
 }
 export const channelDescriptions: Record<ShownChannel, string> = {
-  api: '豆包、DeepSeek、千问、智谱清言、Kimi、元宝的官方接口；国外大模型不受影响',
-  app: '安卓模拟器在手机 App 里提问，含首页免费体检',
-  web: '国内大模型网页端采集（网页节点）。关闭后各品牌的网页端停止排程，已勾选的配置保留',
+  api: '国内大模型的官方接口，只用于公开行业榜单；品牌监控与国外大模型不受影响',
+  app: '安卓模拟器在手机 App 里提问，含首页免费体检。关闭后，以 App 为主的平台改用备用渠道',
+  web: '网页节点在国内大模型网页端提问。关闭后，以网页端为主的平台改用备用渠道，没有备用的停止采集',
 }
 export interface ChannelRow {
   channel: ShownChannel
@@ -184,24 +176,34 @@ export function channelModified(
   const time = view.updatedAt ? formatDate(view.updatedAt) : '—'
   return `最后修改：${view.updatedByName ? `${view.updatedByName} · ` : ''}${time}`
 }
-/** 关闭渠道前各渠道的影响范围：API 不影响国外大模型；App 同时暂停首页免费体检；网页端不影响免费体检（体检只走 App）。 */
-const channelDisableScope: Record<ShownChannel, string> = {
-  api: '国外大模型不受影响。',
-  app: '首页免费体检将同时暂停，显示为暂不可用。',
-  web: '各品牌已勾选的网页端配置保留，App、国内 API 与国外大模型不受影响。',
-}
-/** 关闭渠道前的确认说明：受影响品牌数、停采与隐藏、历史保留、重新开启后自动恢复。 */
-export function channelDisableDescription(channel: ShownChannel, affectedBrands: number | string) {
+/**
+ * 关闭紧急开关前的确认说明。App 与网页端按已读到的主备设置列出改用备用、停止采集与将失去备用渠道的平台；
+ * routes 为 null 表示设置没有读到，只说明品牌数。国内 API 只影响公开行业榜单。
+ */
+export function channelDisableDescription(
+  channel: ShownChannel,
+  affectedBrands: number | string,
+  routes: readonly PlatformRoute[] | null = null,
+) {
+  const queued = '已排队的任务照常结束，历史回答仍可查看并计入报表。'
+  if (channel === 'api')
+    return ['只影响公开行业榜单的采集，品牌监控与国外大模型不受影响。', queued].join('\n')
+  const name = routeChannelLabel(channel)
   const count = Number(affectedBrands)
-  const brands =
+  const lines = [
     Number.isFinite(count) && count > 0
-      ? `当前有 ${count} 个品牌启用了该渠道，这些品牌将停止该渠道的采集。`
-      : '当前没有品牌启用该渠道。'
-  return [
-    brands,
-    '关闭后停止该渠道的新采集与扣费。历史回答仍可查看、筛选并计入报表。重新开启后各品牌按原配置自动恢复采集。',
-    channelDisableScope[channel],
-  ].join('\n')
+      ? `当前有 ${count} 个品牌的平台以「${name}」为主渠道或备用渠道。`
+      : `当前没有品牌的平台以「${name}」为主渠道或备用渠道。`,
+  ]
+  if (routes) {
+    const { switched, stopped, unbacked } = channelClosingImpact(routes, channel)
+    if (switched.length) lines.push(`改用备用：${switched.join('、')}`)
+    if (stopped.length) lines.push(`停止采集：${stopped.join('、')}`)
+    if (!switched.length && !stopped.length) lines.push('当前没有平台正在用它采集。')
+    if (unbacked.length) lines.push(`将失去备用渠道（仍由主渠道采集）：${unbacked.join('、')}`)
+  } else lines.push('主备设置没有读到，无法列出受影响的平台。')
+  if (channel === 'app') lines.push('首页免费体检将同时暂停，显示为暂不可用。')
+  return [...lines, `${queued}重新开启后，新任务恢复按主备设置采集。`].join('\n')
 }
 
 export interface ConfigStatus {
@@ -415,6 +417,14 @@ const failureMessages: Record<string, string> = {
   WEB_CHANNEL_SCHEMA_NOT_MIGRATED: '网页采集开关所需的数据库迁移 091 尚未完成，已重新读取。',
   COLLECTION_CHANNEL_CONFLICT: '该渠道的开关已被其他管理员修改，已重新读取，请确认后再操作。',
   CHANNEL_NOT_FOUND: '该采集渠道不存在，请刷新后重试。',
+  PLATFORM_ROUTE_SCHEMA_NOT_MIGRATED: '采集方式设置所需的数据库迁移 093 尚未完成。',
+  PLATFORM_ROUTE_CONFLICT: '已被其他管理员修改，已读取最新设置，请确认后再保存。',
+  PLATFORM_NOT_FOUND: '该平台没有采集方式设置，已重新读取。',
+  ROUTE_CHANNEL_SAME: '主渠道和备用渠道不能相同。',
+  ROUTE_ENTRY_DISABLED: '所选渠道的入口已停用，请换一个渠道。',
+  ROUTE_CHANNEL_SWITCH_OFF: '所选渠道的紧急开关已关闭，请先在总控开启或换一个渠道。',
+  INVALID_SWITCH_HOURS: SWITCH_HOURS_ERROR,
+  INVALID_CURSOR: '列表位置已失效，请重新查询。',
   INVALID_ARTICLE_MODEL: '保存失败，请检查名称、接口地址、模型名、API Key、优先级与超时。',
   ARTICLE_MODEL_NOT_FOUND: '该文章写作模型已不存在，列表已重新读取。',
   ARTICLE_MODEL_NAME_EXISTS: '已有同名的文章写作模型，请换一个名称。',
@@ -573,24 +583,25 @@ export function buildArticleModelBody(draft: ArticleModelDraft): ArticleModelWri
 // ───────────────────────── 分 Tab 后的综合状态与总控汇总 ─────────────────────────
 
 /**
- * 模型综合状态（docs/prd-model-config-tabs.md §3.3）：全局启用开关 + 接入方式 + 连接状态合成一个标签。
- * visible 为 null 表示可见性未知（未迁移 057 / 读取失败 / 加载中），按启用处理；connection 为 null 表示连接配置尚未读到。
+ * 模型综合状态（docs/prd-model-config-tabs.md §3.3）：全局启用开关 + 能否采集合成一个标签。
+ * visible 为 null 表示可见性未知（未迁移 057 / 读取失败 / 加载中），按启用处理。
  */
-export type ModelStateKey = 'off' | 'none' | 'paused' | 'setup' | 'down' | 'running' | 'unknown'
+export type ModelStateKey =
+  'off' | 'paused' | 'setup' | 'down' | 'backup' | 'blocked' | 'running' | 'unknown'
 export interface ModelState {
   key: ModelStateKey
   label: string
   tone: TagTone
   reason: string
 }
+const offState: ModelState = { key: 'off', label: '已关闭', tone: 'neutral', reason: '' }
+const runningState: ModelState = { key: 'running', label: '运行中', tone: 'good', reason: '' }
+/** 国外大模型：取自共享接入；connection 为 null 表示连接配置尚未读到。 */
 export function modelState(input: {
   visible: boolean | null
-  hasConnection: boolean
   connection: ConfigStatus | null
 }): ModelState {
-  if (input.visible === false) return { key: 'off', label: '已关闭', tone: 'neutral', reason: '' }
-  if (!input.hasConnection)
-    return { key: 'none', label: '无接入', tone: 'neutral', reason: '暂无 API 接入' }
+  if (input.visible === false) return offState
   const connection = input.connection
   if (!connection) return { key: 'unknown', label: '读取中', tone: 'neutral', reason: '' }
   if (connection.label === '已停用')
@@ -599,10 +610,45 @@ export function modelState(input: {
     return { key: 'setup', label: '待配置', tone: 'warn', reason: connection.reason }
   if (connection.label === '不可用')
     return { key: 'down', label: '不可用', tone: 'bad', reason: connection.reason }
-  return { key: 'running', label: '运行中', tone: 'good', reason: '' }
+  return runningState
 }
-/** 需要管理员处理的综合状态（已关闭、无接入是主动或固有状态，不算问题）。 */
-export const problemStates: readonly ModelStateKey[] = ['paused', 'setup', 'down']
+/**
+ * 国内大模型：取自主备设置，与官方接口的配置无关。route 为 null 时状态未知，unread 说明原因（读取中、读取失败等）。
+ */
+export function domesticState(input: {
+  visible: boolean | null
+  route: PlatformRoute | null
+  unread?: string
+}): ModelState {
+  if (input.visible === false) return offState
+  const { route } = input
+  if (!route)
+    return { key: 'unknown', label: input.unread || '读取中', tone: 'neutral', reason: '' }
+  const active = activeChannel(route)
+  if (active === route.primaryChannel) return runningState
+  const problem = (role: string, channel: typeof route.backupChannel) =>
+    channel
+      ? `${role}（${routeChannelLabel(channel)}）${unavailableText(channelState(route, channel)) || '不可用'}`
+      : '未设置备用渠道'
+  const primary = problem('主渠道', route.primaryChannel)
+  if (active) return { key: 'backup', label: '备用采集中', tone: 'warn', reason: primary }
+  return {
+    key: 'blocked',
+    label: '无可用渠道',
+    tone: 'bad',
+    reason: `${primary}，${problem('备用渠道', route.backupChannel)}`,
+  }
+}
+/** 需要管理员处理的综合状态（已关闭是主动状态，不算问题）。 */
+export const problemStates: readonly ModelStateKey[] = [
+  'paused',
+  'setup',
+  'down',
+  'backup',
+  'blocked',
+]
+/** 正在采集的状态：主渠道或备用渠道有一个在用。 */
+export const collectingStates: readonly ModelStateKey[] = ['running', 'backup']
 
 export type ModelTab =
   | 'AdminModelConfig'
@@ -621,11 +667,17 @@ export interface OverviewIssue {
   tone: TagTone
   action: string
 }
-interface Source {
-  error: string
-}
 export interface IssueInput {
-  domestic: readonly { engine: string; name: string; state: ModelState; source: Source | null }[]
+  domestic: readonly {
+    engine: string
+    name: string
+    state: ModelState
+    /** 官方接口（只供公开行业榜单）；没有该接口时为空。 */
+    official: { status: ConfigStatus | null; error: string } | null
+  }[]
+  routesError: string
+  /** 「国内 API」开关是否已确认开启；关闭或没有读到时不列官方接口的问题。 */
+  apiChannelOpen: boolean
   /** 国外大模型是否至少有一个仍在全局启用（全部关闭时 Cloro 的问题不再需要处理）。 */
   internationalVisible: boolean
   cloro: { status: ConfigStatus | null; error: string }
@@ -634,6 +686,7 @@ export interface IssueInput {
   channelsError: string
   visibilityError: string
 }
+const OFFICIAL_NAME = '公开行业榜单接口'
 /** 总控「待处理」清单：每条都指向能处理它的 Tab；读取失败也算一条，方便重试。 */
 export function overviewIssues(input: IssueInput): OverviewIssue[] {
   const issues: OverviewIssue[] = []
@@ -648,32 +701,50 @@ export function overviewIssues(input: IssueInput): OverviewIssue[] {
       tone: 'bad',
       action: '查看',
     })
-  if (input.channelsError) failed('channels', 'AdminModelConfig', '采集渠道', input.channelsError)
+  if (input.channelsError)
+    failed('channels', 'AdminModelConfig', '采集方式紧急开关', input.channelsError)
   if (input.visibilityError)
     failed('visibility', 'AdminModelConfig', '全局启用开关', input.visibilityError)
+  if (input.routesError) failed('routes', 'AdminModelDomestic', '采集方式', input.routesError)
   for (const row of input.domestic) {
-    if (row.state.key !== 'off' && row.source?.error) {
-      failed(`domestic-${row.engine}`, 'AdminModelDomestic', row.name, row.source.error, row.engine)
-      continue
-    }
-    if (!problemStates.includes(row.state.key)) continue
-    issues.push({
-      key: `domestic-${row.engine}`,
-      tab: 'AdminModelDomestic',
-      engine: row.engine,
-      subject: row.name,
-      label: row.state.label,
-      reason: row.state.reason,
-      tone: row.state.tone,
-      action: '去配置',
-    })
+    if (problemStates.includes(row.state.key))
+      issues.push({
+        key: `domestic-${row.engine}`,
+        tab: 'AdminModelDomestic',
+        engine: row.engine,
+        subject: row.name,
+        label: row.state.label,
+        reason: row.state.reason,
+        tone: row.state.tone,
+        action: '去处理',
+      })
+    if (!input.apiChannelOpen || !row.official || row.state.key === 'off') continue
+    const key = `official-${row.engine}`
+    if (row.official.error)
+      failed(
+        key,
+        'AdminModelDomestic',
+        OFFICIAL_NAME,
+        `${row.name}：${row.official.error}`,
+        row.engine,
+      )
+    else if (row.official.status?.label === '未配置')
+      issues.push({
+        key,
+        tab: 'AdminModelDomestic',
+        engine: row.engine,
+        subject: OFFICIAL_NAME,
+        label: row.official.status.label,
+        reason: `${row.name}：${row.official.status.reason}`,
+        tone: row.official.status.tone,
+        action: '去配置',
+      })
   }
   if (input.internationalVisible) {
     if (input.cloro.error) failed('cloro', 'AdminModelCloro', '国外大模型接入', input.cloro.error)
     else {
       const state = modelState({
         visible: true,
-        hasConnection: true,
         connection: input.cloro.status,
       })
       if (problemStates.includes(state.key))

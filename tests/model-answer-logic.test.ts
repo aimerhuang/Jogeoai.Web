@@ -1,9 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { createSSRApp, h, type Component } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { parse } from '@vue/compiler-sfc'
+import type { CitationSummary } from '@/api/answer'
 import type { Schema } from '@/types'
 import { brandChangedSinceLastPage } from '@/composables/brandScope'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { routes } from '@/router/routes'
+import AnswerHeader from '@/views/ModelAnswer/components/AnswerHeader.vue'
+import AnswerListItem from '@/views/ModelAnswer/components/AnswerListItem.vue'
+import SearchSources from '@/views/ModelAnswer/components/SearchSources.vue'
 import {
   analysisStatusText,
   answerDisplayText,
@@ -30,6 +37,7 @@ import {
   mentionBadge,
   mentionBadgeClass,
   mentionCountLabel,
+  modelCategory,
   normalizeSearch,
   PAGE_SIZE,
   pagePosition,
@@ -41,16 +49,12 @@ import {
   reasonText,
   sameQuery,
   sourceCountLabel,
+  sourceShortfallText,
   totalPages,
   reputationScopeDetail,
   type AnswerFilters,
 } from '@/views/ModelAnswer/logic'
-import {
-  collectionMethod,
-  isAppRecord,
-  isWebRecord,
-  modelCategory,
-} from '@/views/ModelAnswer/recordSources'
+import { answerDetail, answerRecords } from './answer-records-fixture.mjs'
 
 type Metrics = Schema<'CheckBrandMetrics'>
 type Analysis = Schema<'CheckAnalysisView'>
@@ -206,7 +210,7 @@ describe('URL query ↔ 筛选', () => {
     expect(parsed.checkId).toBe('chk-2')
   })
 
-  it('旧深链的 status、device 与非 all 的 collectionScope 被忽略：筛选、规范 query 与请求都不带', () => {
+  it('旧深链的 status 与渠道、设备参数被忽略：筛选、规范 query 与请求都不带', () => {
     const window = {
       from: '2026-09-01T00:00:00.000Z',
       to: '2026-10-01T00:00:00.000Z',
@@ -214,20 +218,20 @@ describe('URL query ↔ 筛选', () => {
       timeZone: 'Asia/Shanghai',
     }
     for (const status of ['failed', 'succeeded', ['pending', 'running']]) {
-      const parsed = filtersFromQuery({ status, collectionScope: 'web', device: 'android', engine: 'doubao' })
-      expect(parsed.filters).toEqual({ ...EMPTY_FILTERS, engines: ['doubao'], collectionScope: undefined })
+      const legacy = {
+        collectionScope: 'web',
+        device: 'android',
+        provider: 'app_collector',
+        captureMode: 'app',
+      }
+      const parsed = filtersFromQuery({ status, ...legacy, engine: 'doubao' })
+      expect(parsed.filters).toEqual({ ...EMPTY_FILTERS, engines: ['doubao'] })
       expect(filtersToQuery(parsed.filters)).toEqual({ engine: 'doubao' })
       const params = buildRecordsParams(parsed.filters, window)
-      expect(params).not.toHaveProperty('status')
-      expect(params).not.toHaveProperty('device')
-      expect(params).not.toHaveProperty('collectionScope')
+      for (const key of ['status', ...Object.keys(legacy)]) expect(params).not.toHaveProperty(key)
     }
-    // 报表下钻链接带来的 all 口径原样透传。
-    const drill = filtersFromQuery({ collectionScope: 'all', device: 'android', citedDomain: 'example.com' }).filters
-    expect(drill.collectionScope).toBe('all')
-    expect(filtersToQuery(drill)).toEqual({ citedDomain: 'example.com', collectionScope: 'all' })
-    expect(buildRecordsParams(drill, window)).toMatchObject({ collectionScope: 'all', citedDomain: 'example.com' })
-    expect(buildRecordsParams(drill, window)).not.toHaveProperty('device')
+    const drill = filtersFromQuery({ collectionScope: 'all', citedDomain: 'example.com' }).filters
+    expect(filtersToQuery(drill)).toEqual({ citedDomain: 'example.com' })
   })
 
   it('换品牌后丢弃 URL 中的 checkId（实体 ID），按名称的筛选保留', () => {
@@ -526,14 +530,6 @@ describe('详情文案', () => {
     expect(searchQueryLabel('unknown', 0)).toBeNull()
     expect(searchQueryLabel(undefined, 0)).toBeNull()
     expect(searchQueryLabel('available', 0)).toBeNull()
-    // 有展示条目时只报展示的条数，不再区分可打开链接。
-    expect(sourceCountLabel({ citationsStatus: 'read', citationsTotal: 2 } as never, 2)).toBe('2 条来源')
-    expect(sourceCountLabel({ citationsStatus: 'read', citationsTotal: 5 } as never, 3)).toBe('3 条来源')
-    expect(sourceCountLabel({ citationsStatus: 'unreadable' } as never, 0)).toBe('来源读取失败')
-    expect(sourceCountLabel(null, 1, 3)).toBe('1 条来源')
-    expect(sourceCountLabel(null, 0, 3)).toBe('3 条来源')
-    expect(sourceCountLabel(null, 0, 0)).toBe('无引用来源')
-    expect(sourceCountLabel(null, 0, null)).toBe('来源状态未知')
   })
   it('搜索词展示：整行带引号的词组拆成多个，其他搜索词原样保留', () => {
     // 豆包 App 把多个搜索词写在一行，采集端没有拆开时整行是一条。
@@ -552,24 +548,48 @@ describe('详情文案', () => {
     expect(displaySearchQueries([' 管道摄像机 厂家 ', ''])).toEqual(['管道摄像机 厂家'])
     expect(displaySearchQueries(null)).toEqual([])
   })
-  it('非 App 回答按来源可用状态区分无来源、平台未公开与状态未知', () => {
-    // 上游确认来源为空数组。
-    expect(sourceCountLabel(null, 0, null, 'empty')).toBe('无引用来源')
-    expect(sourceCountLabel(undefined, 0, undefined, 'empty')).toBe('无引用来源')
-    expect(sourceCountLabel(null, 0, null, 'not_exposed')).toBe('平台未公开来源')
-    expect(sourceCountLabel(null, 0, null, 'unknown')).toBe('来源状态未知')
-    expect(sourceCountLabel(null, 0, null, undefined)).toBe('来源状态未知')
-    expect(sourceCountLabel(null, 0, null, null)).toBe('来源状态未知')
-    // 有来源时显示展示的条数，不受可用状态和公布总数影响。
-    expect(sourceCountLabel(null, 2, null, 'available')).toBe('2 条来源')
-    expect(sourceCountLabel(null, 2, 5, 'available')).toBe('2 条来源')
-    // 国内网页公布总数为零时同样是无来源。
-    expect(sourceCountLabel(null, 0, 0, 'unknown')).toBe('无引用来源')
-    // App 回答仍按 App 的读取状态，不读回答质量的可用状态。
-    expect(sourceCountLabel({ citationsStatus: 'unreadable' } as never, 0, null, 'empty')).toBe('来源读取失败')
-    expect(sourceCountLabel({ citationsStatus: 'not_declared' } as never, 0, null, 'empty')).toBe('平台未提供来源信息')
-    expect(sourceCountLabel({ citationsStatus: 'read' } as never, 0, null, 'not_exposed')).toBe('未返回来源')
-    expect(sourceCountLabel({ citationsStatus: 'absent' } as never, 0, null)).toBe('无引用来源')
+  const summary = (
+    status: CitationSummary['status'],
+    displayed: CitationSummary['displayed'] = null,
+    usable: CitationSummary['usable'] = 0,
+  ): CitationSummary => ({ status, displayed, usable })
+  it('来源条数按来源概况的四种状态说明；有展示条目时只报展示的条数', () => {
+    expect(sourceCountLabel(8, summary('read', 10, 8))).toBe('8 条来源')
+    expect(sourceCountLabel(2, summary('unreadable'))).toBe('2 条来源')
+    expect(sourceCountLabel(0, summary('absent', 0))).toBe('无引用来源')
+    expect(sourceCountLabel(0, summary('unreadable'))).toBe('来源读取失败')
+    // 平台不显示总数时用可用条数；接口的整数可能以字符串返回。
+    expect(sourceCountLabel(0, summary('read', '5', 4))).toBe('5 条来源')
+    expect(sourceCountLabel(0, summary('read', null, 4))).toBe('4 条来源')
+    expect(sourceCountLabel(0, summary('read', 0, 0))).toBe('无引用来源')
+    // 概况明确时不受回答质量里的可用状态影响。
+    expect(sourceCountLabel(0, summary('unreadable'), 'empty')).toBe('来源读取失败')
+  })
+  it('来源概况未知（国外平台、历史回答）或缺失时沿用回答质量的可用状态', () => {
+    for (const unknown of [summary('unknown'), null, undefined]) {
+      expect(sourceCountLabel(0, unknown, 'empty')).toBe('无引用来源')
+      expect(sourceCountLabel(0, unknown, 'not_exposed')).toBe('平台未公开来源')
+      expect(sourceCountLabel(0, unknown, 'unknown')).toBe('来源状态未知')
+      expect(sourceCountLabel(0, unknown)).toBe('来源状态未知')
+      expect(sourceCountLabel(2, unknown, 'available')).toBe('2 条来源')
+    }
+  })
+  it('来源不完整的说明：展示的比取得的多，或部分来源没读到', () => {
+    expect(sourceShortfallText(8, summary('read', 10, 8))).toBe(
+      '模型共引用 10 条来源，以下是已取得的 8 条。',
+    )
+    expect(sourceShortfallText(2, summary('unreadable'))).toBe(
+      '部分来源读取失败，以下为已取得的资料。',
+    )
+    // 展示条数不大于可用条数表示已取全，列不满只是保留条数有上限。
+    expect(sourceShortfallText(100, summary('read', 120, 120))).toBe(
+      '来源较多，此处保留了 100 条，共 120 条。',
+    )
+    expect(sourceShortfallText(8, summary('read', 8, 8))).toBeNull()
+    expect(sourceShortfallText(8, summary('read', null, 8))).toBeNull()
+    expect(sourceShortfallText(8, summary('unknown'))).toBeNull()
+    expect(sourceShortfallText(0, summary('read', 10, 0))).toBeNull()
+    expect(sourceShortfallText(3, null)).toBeNull()
   })
   it('搜索资料摘要不出现「状态未知」的搜索词和「可打开链接」', () => {
     const source = read('views/ModelAnswer/components/SearchSources.vue')
@@ -577,9 +597,33 @@ describe('详情文案', () => {
     expect(source).toMatch(/<div v-if="queryLabel">/)
     expect(source).toMatch(/v-for="\(query, index\) in terms"/)
   })
-  it('详情页把回答质量里的来源可用状态传给搜索资料组件', () => {
-    expect(read('views/ModelAnswer/index.vue')).toMatch(/:citation-availability="record\.resultQuality\?\.citations\?\.availability"/)
-    expect(read('views/ModelAnswer/components/SearchSources.vue')).toMatch(/sourceCountLabel\([^)]*props\.citationAvailability\)/)
+  it('搜索资料区：展开前后的来源说明与条目', async () => {
+    const render = (props: Record<string, unknown>) =>
+      renderToString(
+        createSSRApp(SearchSources, {
+          queries: [],
+          queryAvailability: 'unknown',
+          citations: [],
+          ...props,
+        }),
+      )
+    expect(await render({ citationSummary: summary('absent', 0) })).toContain('无引用来源')
+    expect(await render({ citationSummary: summary('unreadable') })).toContain('来源读取失败')
+    expect(
+      await render({ citationSummary: summary('unknown'), citationAvailability: 'not_exposed' }),
+    ).toContain('平台未公开来源')
+    // 仅有标题的来源也计入展示条数。
+    expect(
+      await render({
+        citationSummary: summary('read', 1, 0),
+        unlinked: [{ title: '巡检记录', site: '资料库', list: '参考资料' }],
+      }),
+    ).toContain('1 条来源')
+    const page = read('views/ModelAnswer/index.vue')
+    expect(page).toContain(':citation-summary="record.citationSummary"')
+    expect(page).toContain(
+      ':citation-availability="record.resultQuality?.citations?.availability"',
+    )
   })
   it('引用标题与域名', () => {
     const citation = {
@@ -618,7 +662,7 @@ describe('模型多选', () => {
     expect(engineChoices(options, ['deepseek'])).toEqual(grouped)
     expect(engineChoices(options, ['ernie'])).toEqual([
       ...grouped,
-      { value: 'ernie', label: '文心', group: 'domestic' },
+      { value: 'ernie', label: '文心一言', group: 'domestic' },
     ])
     expect(engineChoices([], ['gemini'])).toEqual([
       { value: 'gemini', label: 'Gemini', group: 'international' },
@@ -729,12 +773,16 @@ describe('视图文件', () => {
     expect(source).toMatch(/`引用域名：\$\{filters\.citedDomain\}/)
     expect(source).toMatch(/remove: \(\) => update\(\{ citedDomain: '' \}\)/)
   })
-  it('「来自」标签说明：平台按模型与采集方式描述，不出现接入方代码', () => {
-    const app = { ...EMPTY_FILTERS, engines: ['doubao'], provider: 'app_collector', captureMode: 'app', origin: '品牌口碑' }
-    expect(reputationScopeDetail(app)).toBe('平台：豆包（App）')
-    expect(reputationScopeDetail({ ...app, provider: 'doubao_api', captureMode: 'api' })).toBe('平台：豆包（官方接口）')
-    expect(reputationScopeDetail({ ...app, provider: 'cloro', captureMode: 'scraped' })).not.toMatch(/cloro|scraped/)
-    expect(reputationScopeDetail({ ...app, provider: 'web_collector', captureMode: 'scraped' })).toBe('平台：豆包（网页端）')
+  it('「来自」标签说明：列出实际生效的下钻条件，不描述采集方式', () => {
+    expect(
+      reputationScopeDetail({
+        ...EMPTY_FILTERS,
+        engines: ['doubao'],
+        promptIds: ['p1'],
+        snapshotToken: 'seed',
+        origin: '品牌口碑',
+      }),
+    ).toBe('监测问题 1 个 · 沿用口碑页快照')
   })
   it('路由指向真实页面并使用新的说明文案', () => {
     const shell = routes.find((record) => record.path === '/' && record.meta?.requiresAuth)
@@ -755,61 +803,69 @@ describe('回答模式标签', () => {
   })
 })
 
-describe('采集渠道', () => {
-  it('App 渠道判断：优先 channel，旧接口按 provider / captureMode', () => {
-    expect(isAppRecord({ channel: 'app', provider: 'app_collector' })).toBe(true)
-    expect(isAppRecord({ channel: 'web', provider: 'domestic_collector' })).toBe(false)
-    expect(isAppRecord({ provider: 'app_collector' })).toBe(true)
-    expect(isAppRecord({ captureMode: 'app' })).toBe(true)
-    expect(isAppRecord({ provider: 'doubao_api', captureMode: 'api' })).toBe(false)
-    expect(isAppRecord({ channel: 'api', provider: 'cloro', captureMode: 'scraped' })).toBe(false)
-    expect(isAppRecord(null)).toBe(false)
-  })
-
-  it('网页渠道判断：优先 channel，旧接口按 provider（采集模式 scraped 与 Cloro 相同，不作依据）', () => {
-    expect(isWebRecord({ channel: 'web', provider: 'web_collector' })).toBe(true)
-    expect(isWebRecord({ channel: 'web', provider: 'domestic_collector' })).toBe(true)
-    expect(isWebRecord({ provider: 'web_collector', captureMode: 'scraped' })).toBe(true)
-    expect(isWebRecord({ provider: 'domestic_collector' })).toBe(true)
-    expect(isWebRecord({ channel: 'api', provider: 'cloro', captureMode: 'scraped' })).toBe(false)
-    expect(isWebRecord({ provider: 'cloro', captureMode: 'scraped' })).toBe(false)
-    expect(isWebRecord({ channel: 'app', provider: 'app_collector' })).toBe(false)
-    expect(isWebRecord(null)).toBe(false)
-  })
-
-  it('采集详情：模型类别分国内 / 国外；采集方式只对国内模型给出 App、网页端或官方接口', () => {
-    expect(modelCategory({ engine: 'doubao', provider: 'app_collector' })).toBe('国内大模型')
-    expect(modelCategory({ engine: 'chatgpt', provider: 'cloro' })).toBe('国外大模型')
-    expect(modelCategory({ engine: 'zz-new', provider: 'cloro' })).toBe('国外大模型')
+describe('不区分采集渠道', () => {
+  it('模型类别只按平台判断', () => {
+    expect(modelCategory('doubao')).toBe('国内大模型')
+    expect(modelCategory('chatgpt')).toBe('国外大模型')
     expect(modelCategory(null)).toBe('国内大模型')
-    expect(collectionMethod({ engine: 'doubao', channel: 'app', provider: 'app_collector' })).toBe('App')
-    expect(collectionMethod({ engine: 'doubao', captureMode: 'app' })).toBe('App')
-    expect(collectionMethod({ engine: 'deepseek', channel: 'api', captureMode: 'api' })).toBe('官方接口')
-    expect(collectionMethod({ engine: 'deepseek', captureMode: 'api' })).toBe('官方接口')
-    // 国内网页回答（网页端采集与旧桌面网页采集）统称「网页端」；国外模型不显示采集方式。
-    expect(
-      collectionMethod({ engine: 'deepseek', channel: 'web', provider: 'web_collector' }),
-    ).toBe('网页端')
-    expect(collectionMethod({ engine: 'ernie', provider: 'web_collector' })).toBe('网页端')
-    expect(collectionMethod({ engine: 'doubao', channel: 'web', captureMode: 'scraped' })).toBe(
-      '网页端',
-    )
-    expect(collectionMethod({ engine: 'chatgpt', channel: 'api', provider: 'cloro', captureMode: 'scraped' })).toBeNull()
-    expect(collectionMethod({ engine: 'gemini', channel: 'app' })).toBeNull()
-    expect(collectionMethod(undefined)).toBeNull()
   })
 
-  it('列表与详情给 App 回答显示 App 标记、网页回答显示网页标记；采集详情只有模型类别与采集方式，不出现渠道或设备', () => {
-    for (const name of ['AnswerListItem', 'AnswerHeader']) {
-      const component = read(`views/ModelAnswer/components/${name}.vue`)
-      expect(component).toContain('<AppChannelBadge v-if="app"')
-      expect(component).toContain('<WebChannelBadge v-else-if="web"')
-      expect(component).toContain('isAppRecord(')
-      expect(component).toContain('isWebRecord(')
-      expect(component).not.toMatch(/安卓|channelLabel|webSourceStatus|来源读取|采集渠道|采集来源/)
+  it('夹具的列表与详情按平台返回，不带渠道与采集环境字段；四种来源状态都有样本', () => {
+    type Row = Record<string, unknown> & { checkId: string; citationSummary: CitationSummary }
+    type Page = { items: Row[]; totalCount: number; meta: { snapshotToken: string } }
+    const page = answerRecords<Page>(new URLSearchParams({ limit: '100' })).body
+    const detail = (checkId: string) =>
+      answerDetail<Row>(
+        checkId,
+        new URLSearchParams({ snapshotToken: page.meta.snapshotToken }),
+      ).body
+    const channelFields = [
+      'provider',
+      'captureMode',
+      'channel',
+      'device',
+      'app',
+      'webSourceStatus',
+      'requiredWebExecutor',
+      'webCitationsTotal',
+    ]
+    for (const row of [...page.items, detail('chk-app-01')]) {
+      expect(row.platformKey).toBe(row.engine)
+      for (const field of channelFields) expect(row, row.checkId).not.toHaveProperty(field)
     }
-    const header = read('views/ModelAnswer/components/AnswerHeader.vue')
-    expect(header).toContain("['模型类别', modelCategory(props.detail)]")
-    expect(header).toContain("['采集方式', method.value]")
+    expect(new Set(page.items.map((row) => row.citationSummary.status))).toEqual(
+      new Set(['read', 'absent', 'unreadable', 'unknown']),
+    )
+    // 旧链接的渠道参数忽略：条数不变。
+    const legacy = answerRecords<Page>(
+      new URLSearchParams({ limit: '100', provider: 'app_collector', collectionScope: 'web' }),
+    ).body
+    expect(legacy.totalCount).toBe(page.totalCount)
+  })
+
+  it('列表项与详情标题区不显示渠道标签、采集方式和设备', async () => {
+    const { items, meta } = answerRecords<{
+      items: { checkId: string }[]
+      meta: { snapshotToken: string }
+    }>(new URLSearchParams({ limit: '100' })).body
+    const detail = answerDetail(
+      'chk-app-01',
+      new URLSearchParams({ snapshotToken: meta.snapshotToken }),
+    ).body
+    const render = (component: Component, props: Record<string, unknown>) =>
+      renderToString(
+        createSSRApp({ render: () => h(TooltipProvider, () => h(component, props)) }),
+      )
+    const item = items.find((row) => row.checkId === 'chk-app-01')
+    const list = await render(AnswerListItem, { item, selected: false })
+    const header = await render(AnswerHeader, { detail, groupName: null })
+    for (const html of [list, header]) {
+      expect(html).toContain('快速')
+      expect(html).not.toMatch(/>\s*(App|网页|网页端|官方接口)\s*</)
+    }
+    // 「采集详情」弹层要点开才渲染，这里核对源码里的条目。
+    const source = read('views/ModelAnswer/components/AnswerHeader.vue')
+    expect(source).toContain("['模型类别', modelCategory(props.detail.engine)]")
+    expect(source).not.toMatch(/采集方式|ChannelBadge|channel|device/i)
   })
 })

@@ -1,4 +1,5 @@
 /** answer-records-fixture.mjs 中被 TypeScript 测试导入的导出（夹具本身是无类型的 Node 模块，供冒烟服务与测试共用）。 */
+import type { CollectionCoverageWire } from '../src/api/platformContract'
 import type { FixtureResponse } from './reputation-fixture.mjs'
 
 /** 夹具全部回答（已规范化、按采集时间倒序）。 */
@@ -23,4 +24,6 @@ export function answerScreenshot(
 ): FixtureResponse<unknown> & { headers?: Record<string, string> }
 
 export const ANSWER_SNAPSHOT: string
-export const ANSWER_APP_SNAPSHOT: string
+
+/** GET /sites/brand-a/collection-coverage 的响应体；scenario 见夹具的 COVERAGE_CASES。 */
+export function answerCoverage(scenario?: string): CollectionCoverageWire

@@ -72,7 +72,7 @@ describe('buildParams', () => {
       tags: [],
     }
     const query = buildParams(window, filters, [])
-    expect(Object.keys(query).sort()).toEqual(['aggregationMode', 'collectionScope', 'from', 'timeZone', 'to'])
+    expect(Object.keys(query).sort()).toEqual(['aggregationMode', 'from', 'timeZone', 'to'])
     const withAll = buildParams(window, allFilters, ['p1', 'p2'])
     expect(withAll.engine).toEqual(['chatgpt'])
     expect(withAll.competitorId).toEqual(['c1'])
@@ -85,7 +85,6 @@ describe('buildParams', () => {
       'to',
       'timeZone',
       'aggregationMode',
-      'collectionScope',
       'engine',
       'competitorId',
       'tag',
@@ -572,12 +571,12 @@ describe('顶部七格 KPI', () => {
 })
 
 describe('旧渠道 / 设备深链', () => {
-  it('旧 URL 的 collectionScope / device 被忽略，规范 query 与引用来源链接不带它们，请求固定全渠道', () => {
+  it('旧 URL 的 collectionScope / device 被忽略，规范 query、引用来源链接与请求都不带它们', () => {
     const filters = filtersFromQuery({ collectionScope: 'web', device: 'android', engine: 'doubao' })
     expect(filters).toEqual({ preset: '14d', engines: ['doubao'], groupIds: [], competitorIds: [], tags: [] })
     const params = buildParams(buildWindow('7d'), filters, [])
-    expect(params.collectionScope).toBe('all')
-    expect('device' in params).toBe(false)
+    expect(params).not.toHaveProperty('collectionScope')
+    expect(params).not.toHaveProperty('device')
     expect(filtersToQuery(filters)).toEqual({ engine: 'doubao' })
     expect(citationsLinkQuery('domains', filters)).toEqual({ tab: 'domains', engine: 'doubao' })
     expect(citationFiltersFromQuery({ device: 'desktop', collectionScope: 'app' })).toEqual(

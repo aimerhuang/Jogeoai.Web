@@ -110,18 +110,3 @@ describe('勾选与筛选值', () => {
     expect(engineChoices(undefined, [])).toEqual([])
   })
 })
-
-describe('旧链接的渠道 / 设备参数', () => {
-  it('去掉 device 与非 all 的 collectionScope，保留其他参数；没有可去的返回 null', async () => {
-    const { withoutLegacyScope } = await import('@/utils/collectionScope')
-    expect(
-      withoutLegacyScope({ collectionScope: 'web', device: 'android', engine: 'kimi' }),
-    ).toEqual({
-      engine: 'kimi',
-    })
-    expect(withoutLegacyScope({ collectionScope: 'all', engine: 'kimi' })).toBeNull()
-    expect(withoutLegacyScope({ collectionScope: 'all' }, ['collectionScope'])).toEqual({})
-    expect(withoutLegacyScope({ status: 'pending', q: 'x' }, ['status'])).toEqual({ q: 'x' })
-    expect(withoutLegacyScope({ engine: 'kimi' })).toBeNull()
-  })
-})

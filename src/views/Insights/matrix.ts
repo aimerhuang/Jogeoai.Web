@@ -1,11 +1,18 @@
 import type { RouteLocationRaw } from 'vue-router'
+import type { PromptMatrix, PromptMatrixPlatform } from '@/api/visibility'
 import type { TagTone } from '@/components/common/tag'
 import type { Schema } from '@/types'
 import { resolveModelName } from '@/utils/modelName'
 import { EMPTY_FILTERS as ANSWER_EMPTY_FILTERS, filtersToQuery } from '@/views/ModelAnswer/logic'
 
-export type MatrixView = Schema<'PromptMatrixView'>
-export type MatrixPlatform = Schema<'PromptMatrixPlatform'>
+export type MatrixView = PromptMatrix
+/** 矩阵的一列：每个平台一列，`platformKey` 即模型代码。 */
+export type MatrixPlatform = PromptMatrixPlatform
+/** 列名用接口返回的平台名称；没有名称或只是模型代码时按代码取中文名。 */
+export function platformLabel(platform: Pick<MatrixPlatform, 'engine' | 'displayName'>): string {
+  const name = platform.displayName?.trim()
+  return name && name !== platform.engine ? name : resolveModelName(platform.engine)
+}
 export type MatrixRow = Schema<'PromptMatrixRow'>
 export type MatrixCell = Schema<'PromptMatrixCell'>
 export type MatrixDay = Schema<'PromptMatrixDay'>
@@ -39,19 +46,6 @@ export function rankTone(value: number): TagTone {
 }
 
 export const MATRIX_ORIGIN = '可见度分析'
-
-/** 列标题里的渠道：App 采集、官方接口；其余（Cloro 与国内网页采集）都是从网页界面取得的回答。 */
-export function channelLabel(platform: Pick<MatrixPlatform, 'channel' | 'captureMode'>): string {
-  if (platform.channel === 'app') return 'App'
-  if (platform.captureMode === 'api') return '接口'
-  return '网页'
-}
-
-export function platformLabel(
-  platform: Pick<MatrixPlatform, 'engine' | 'channel' | 'captureMode'>,
-): string {
-  return `${resolveModelName(platform.engine)}-${channelLabel(platform)}`
-}
 
 export function formatScore(value: number): string {
   return String(Math.round(value))
@@ -131,7 +125,7 @@ export function dayValue(day: MatrixDay, mode: MatrixMode): string {
 }
 
 /**
- * 跳到回答记录中某一天的该条回答：日期限定为当天，模型 + 接入方 + 采集方式锁定到这一列，监测问题锁定到这一行，
+ * 跳到回答记录中某一天的该条回答：日期限定为当天，模型锁定到这一列，监测问题锁定到这一行，
  * 并通过 checkId 直接打开当天最近的一条回答；「来自：可见度分析」标签可一键清除这些条件。
  */
 export function answerLink(
@@ -146,8 +140,6 @@ export function answerLink(
         ...ANSWER_EMPTY_FILTERS,
         engines: [platform.engine],
         range: { from: day.date, to: day.date },
-        provider: platform.provider,
-        captureMode: platform.captureMode,
         promptIds: [promptId],
         origin: MATRIX_ORIGIN,
       },
@@ -157,7 +149,7 @@ export function answerLink(
 }
 
 /**
- * 隐藏整列没有回答的平台：所有问题在该平台上都没有回答、也没有采集进行中（例如网页采集下线后仍启用的目标）。
+ * 隐藏整列没有回答的平台：所有问题在该平台上都没有回答、也没有采集进行中（例如刚启用、还没采到回答的平台）。
  * 单元格按列下标与 platforms 对应，过滤时同步剔除；只要一行有回答，该列就保留，其余行照常显示「暂无回答」。
  */
 export function withoutEmptyColumns(view: Pick<MatrixView, 'platforms' | 'rows'>) {
@@ -271,7 +263,10 @@ export function selectedSummary(state: MatrixLink): SummaryKey {
 }
 
 /** 格子是否属于当前突出显示的范围；首位按显示精度（一位小数）判断平均名次为第 1 位。 */
-export function cellInFocus(cell: Pick<MatrixCell, 'state' | 'ranking'>, focus: MatrixFocus): boolean {
+export function cellInFocus(
+  cell: Pick<MatrixCell, 'state' | 'ranking'>,
+  focus: MatrixFocus,
+): boolean {
   if (cell.state !== 'mentioned') return false
   if (focus === 'mention') return true
   const ranking = toNumber(cell.ranking)

@@ -23,7 +23,7 @@ export interface AdminSiteQuery {
 
 /**
  * 系统管理员的全局品牌目录（只读）。非管理员 401 / 403 ADMIN_REQUIRED。
- * 今日检测数按北京时间自然日统计，不套用模型显示开关和渠道开关。
+ * 今日检测数按北京时间自然日统计，不套用模型显示开关。
  */
 export const adminSitesApi = {
   list: (params: AdminSiteQuery = {}, signal?: AbortSignal) =>

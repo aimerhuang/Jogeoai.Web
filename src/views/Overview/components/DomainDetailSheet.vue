@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { snapshotScope } from '@/api/citationDomains'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -392,7 +391,6 @@ function chipClass(selected: boolean) {
         v-model:open="promptOpen"
         :site-id="siteId"
         :snapshot-token="snapshotToken"
-        :collection-scope="snapshotScope(snapshot?.meta)"
         :engine="view.engine"
         :row="promptRow"
         @refresh="onPromptRefresh"

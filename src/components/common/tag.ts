@@ -21,9 +21,3 @@ export const TAG_TONE: Readonly<Record<TagTone, string>> = {
 export function tagClass(tone: TagTone = 'neutral', extra?: string): string {
   return cn(TAG_BASE, TAG_TONE[tone], extra)
 }
-
-/** 监控配置、提问范围和回答记录共用的渠道标记。 */
-export const APP_TAG = { label: 'App', title: 'App 渠道采集', className: tagClass() }
-
-/** 网页端渠道标记（国内大模型网页版，由网页节点采集）：监控配置、提问范围和回答记录共用。 */
-export const WEB_TAG = { label: '网页', title: '网页端采集', className: tagClass() }

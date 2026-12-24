@@ -1,8 +1,8 @@
 const verifiedModelNames: Readonly<Record<string, string>> = {
   doubao: '豆包',
-  ernie: '文心',
+  ernie: '文心一言',
   zhipu_qingyan: '智谱清言',
-  qwen: '通义千问',
+  qwen: '千问',
   tencent_yuanbao: '腾讯元宝',
   kimi: 'Kimi',
   deepseek: 'DeepSeek',

@@ -1,9 +1,10 @@
 import { fromDate, getLocalTimeZone, parseDate, toCalendarDate } from '@internationalized/date'
-import type { CreditUsage } from '@/api/credits'
+import type { CreditUsage, CreditUsageLatest } from '@/api/credits'
 import type { SubscriptionPlan, TenantSubscription } from '@/api/subscription'
 import { CHART_BRAND, CHART_NEUTRAL, CHART_SERIES } from '@/components/charts/theme'
 import type { Schema } from '@/types'
 import { formatNumber } from '@/utils/format'
+import { resolveModelName } from '@/utils/modelName'
 import {
   FREE_TRIAL,
   periodProgress,
@@ -12,7 +13,6 @@ import {
 } from '@/views/Subscription/logic'
 
 export type CreditUsageType = Schema<'CreditUsageType'>
-export type CreditUsageLatest = Schema<'CreditUsageLatest'>
 export type TypeFilter = 'all' | CreditUsageType
 export type PeriodPreset = 'period' | 'last30'
 
@@ -361,6 +361,16 @@ export function usageStats(
   return { total, activeDays, average: activeDays > 0 ? total / activeDays : null }
 }
 
+/** 「AI 回答采集」展开后的一个平台。 */
+export interface BreakdownPlatform {
+  /** 取不到平台的历史消耗为空串，显示「其他」。 */
+  platformKey: string
+  label: string
+  credits: number
+  count: number
+  /** 「n 条」。 */
+  detail: string
+}
 export interface BreakdownRow {
   type: CreditUsageType
   label: string
@@ -374,27 +384,45 @@ export interface BreakdownRow {
   perUnit: number | null
   /** 「n 篇 · 约 x 积分/篇」。 */
   detail: string
+  /** 按平台的明细，积分降序、「其他」在最后；没有平台信息的类型为空数组。 */
+  platforms: BreakdownPlatform[]
 }
-/** 右栏明细：按积分降序，占比以后端 totalCredits 为分母（为 0 时按各类型之和）。 */
+/**
+ * 右栏明细：后端按「类型 + 平台」分条，这里先按类型合计，每个类型一行，按积分降序；
+ * 占比以后端 totalCredits 为分母（为 0 时按各类型之和）。
+ */
 export function breakdownRows(view: CreditUsage | null | undefined): BreakdownRow[] {
   if (!view) return []
-  const rows = view.totals
-    .map((item) => ({ item, credits: toCount(item.credits) ?? 0, count: toCount(item.count) ?? 0 }))
-    .filter(({ credits }) => credits > 0)
-  const sum = rows.reduce((acc, row) => acc + row.credits, 0)
+  const byType = new Map<
+    CreditUsageType,
+    { credits: number; count: number; platforms: Map<string, { credits: number; count: number }> }
+  >()
+  for (const item of view.totals) {
+    const credits = toCount(item.credits) ?? 0
+    if (credits <= 0) continue
+    const count = toCount(item.count) ?? 0
+    const entry = byType.get(item.type) ?? { credits: 0, count: 0, platforms: new Map() }
+    entry.credits += credits
+    entry.count += count
+    const key = item.platformKey ?? ''
+    const platform = entry.platforms.get(key) ?? { credits: 0, count: 0 }
+    entry.platforms.set(key, {
+      credits: platform.credits + credits,
+      count: platform.count + count,
+    })
+    byType.set(item.type, entry)
+  }
+  const sum = [...byType.values()].reduce((acc, entry) => acc + entry.credits, 0)
   const denominator =
     (toCount(view.totalCredits) ?? 0) > 0 ? (toCount(view.totalCredits) ?? 0) : sum
-  return rows
-    .sort((a, b) => b.credits - a.credits)
-    .map(({ item, credits, count }) => {
-      const meta = usageTypeMeta(item.type)
+  return [...byType.entries()]
+    .sort(([, a], [, b]) => b.credits - a.credits)
+    .map(([type, { credits, count, platforms }]) => {
+      const meta = usageTypeMeta(type)
       const perUnit = count > 0 ? credits / count : null
-      const detail =
-        perUnit === null
-          ? `${formatUsage(count)} ${meta.unit}`
-          : `${formatUsage(count)} ${meta.unit} · 约 ${formatUsage(perUnit)} 积分/${meta.unit}`
+      const quantity = `${formatUsage(count)} ${meta.unit}`
       return {
-        type: item.type,
+        type,
         label: meta.label,
         color: meta.color,
         credits,
@@ -402,7 +430,20 @@ export function breakdownRows(view: CreditUsage | null | undefined): BreakdownRo
         share: denominator > 0 ? (credits / denominator) * 100 : 0,
         unit: meta.unit,
         perUnit,
-        detail,
+        detail:
+          perUnit === null
+            ? quantity
+            : `${quantity} · 约 ${formatUsage(perUnit)} 积分/${meta.unit}`,
+        platforms: [...platforms.keys()].some(Boolean)
+          ? [...platforms.entries()]
+              .sort(([a, x], [b, y]) => Number(!a) - Number(!b) || y.credits - x.credits)
+              .map(([platformKey, item]) => ({
+                platformKey,
+                label: platformKey ? resolveModelName(platformKey) : '其他',
+                ...item,
+                detail: `${formatUsage(item.count)} ${meta.unit}`,
+              }))
+          : [],
       }
     })
 }

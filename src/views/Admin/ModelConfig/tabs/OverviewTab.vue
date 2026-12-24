@@ -9,15 +9,18 @@ import { formatNumber } from '@/utils/format'
 import { RouterLink } from 'vue-router'
 import StatusDot from '../components/StatusDot.vue'
 import { useModelConfig } from '../context'
-import { channelModified, usableArticleModels, type ModelTab } from '../logic'
+import { channelModified, collectingStates, usableArticleModels, type ModelTab } from '../logic'
+import { routeSummary } from '../routes'
 
 const { page, domestic, international, channelList, issues, toggleVisibility, toggleChannel } =
   useModelConfig()
-const { channels, visibility, pool, articleModels, busy, feedback } = page
+const { channels, visibility, pool, articleModels, routes, busy, feedback } = page
 
 const models = computed(() => [...domestic.value, ...international.value])
 const counted = computed(() => models.value.filter((row) => row.state.key !== 'unknown'))
-const running = computed(() => models.value.filter((row) => row.state.key === 'running').length)
+const running = computed(
+  () => models.value.filter((row) => collectingStates.includes(row.state.key)).length,
+)
 const closed = computed(() => models.value.filter((row) => row.state.key === 'off').length)
 /** 所有综合状态都读到之前不显示数字，避免把“未加载”显示成 0。 */
 const statesReady = computed(() => counted.value.length === models.value.length)
@@ -38,13 +41,18 @@ const stats = computed<Stat[]>(() => {
       label: '运行中的采集模型',
       value: statesReady.value
         ? `${formatNumber(running.value)} / ${formatNumber(models.value.length)}`
-        : null,
+        : routes.data?.migrated === false
+          ? '—'
+          : null,
       // 与「待处理」卡片口径不同（国外大模型共用一条接入问题），这里按模型数说“未运行”。
       note: statesReady.value
         ? `已关闭 ${formatNumber(closed.value)} · 未运行 ${formatNumber(
             models.value.length - running.value - closed.value,
           )}`
-        : '',
+        : routes.data?.migrated === false
+          ? '采集方式需先执行迁移 093'
+          : '',
+      error: routes.error,
       tone: statesReady.value ? (running.value ? 'good' : 'bad') : undefined,
     },
     {
@@ -91,8 +99,21 @@ const configTarget = (group: string, engine: string) =>
     ? { name: 'AdminModelDomestic', params: { engine } }
     : { name: 'AdminModelCloro' }
 const groupsOfModels = computed(() => [
-  { key: 'domestic', title: '国内大模型', access: '国内 API', rows: domestic.value },
-  { key: 'international', title: '国外大模型', access: '共享接入', rows: international.value },
+  {
+    key: 'domestic',
+    title: '国内大模型',
+    rows: domestic.value.map((row) => ({
+      ...row,
+      // 主备设置没有读到时不写渠道，状态标签已说明读取中或失败。
+      access: row.route ? routeSummary(row.route) : '采集方式未读到',
+      trial: row.route?.trial === true,
+    })),
+  },
+  {
+    key: 'international',
+    title: '国外大模型',
+    rows: international.value.map((row) => ({ ...row, access: '共享接入', trial: false })),
+  },
 ])
 </script>
 
@@ -157,16 +178,16 @@ const groupsOfModels = computed(() => [
       </ul>
     </section>
 
-    <!-- 采集渠道 -->
+    <!-- 采集方式紧急开关 -->
     <section aria-labelledby="channels-heading" class="space-y-3">
       <header>
-        <h3 id="channels-heading" class="text-base font-semibold">采集渠道</h3>
+        <h3 id="channels-heading" class="text-base font-semibold">采集方式紧急开关</h3>
         <p class="mt-0.5 text-xs text-muted-foreground">
-          渠道开关整体启停一种采集方式，作用于所有团队。
+          紧急情况下整体停用一种采集方式，作用于所有团队。
         </p>
       </header>
       <p v-if="channels.error" role="alert" class="rounded-xl border bg-card p-4 text-sm">
-        渠道开关读取失败：{{ channels.error }}
+        紧急开关读取失败：{{ channels.error }}
         <Button variant="link" size="sm" @click="channels.reload()">重试</Button>
       </p>
       <p
@@ -174,7 +195,7 @@ const groupsOfModels = computed(() => [
         role="status"
         class="flex items-center gap-2 rounded-xl border bg-card p-4 text-sm text-muted-foreground"
       >
-        <Loader2 class="size-4 animate-spin" />正在读取采集渠道…
+        <Loader2 class="size-4 animate-spin" />正在读取紧急开关…
       </p>
       <p
         v-else-if="!channels.data.migrated"
@@ -196,7 +217,7 @@ const groupsOfModels = computed(() => [
           role="status"
           class="rounded-xl border bg-card p-4 text-sm text-muted-foreground"
         >
-          接口没有返回可开关的采集渠道。
+          接口没有返回可开关的采集方式。
         </p>
         <div
           v-else
@@ -239,8 +260,8 @@ const groupsOfModels = computed(() => [
       <header>
         <h3 id="models-heading" class="text-base font-semibold">采集模型全局启用</h3>
         <p class="mt-0.5 text-xs text-muted-foreground">
-          关闭后，该模型对所有品牌隐藏并停止所有渠道的采集。模型实际采集 = 渠道开启 且 全局启用 且
-          接口可用。
+          关闭后，该模型对所有品牌隐藏并停止采集。模型实际采集 = 全局启用 且
+          至少有一个可用的采集渠道（国外大模型为共享接入可用）。
         </p>
       </header>
       <p
@@ -288,12 +309,15 @@ const groupsOfModels = computed(() => [
               >
                 <ModelMark :engine="row.engine" size="lg" />
                 <span class="min-w-0">
-                  <span class="block truncate text-sm font-medium">{{ row.name }}</span>
-                  <span class="block truncate text-xs text-muted-foreground"
-                    >{{ group.key === 'domestic' && !row.answerId ? '暂无接入' : group.access
-                    }}<template v-if="row.state.reason && row.state.key !== 'none'">
-                      · {{ row.state.reason }}</template
-                    ></span
+                  <span class="flex items-center gap-2 text-sm font-medium"
+                    ><span class="truncate">{{ row.name }}</span
+                    ><span v-if="row.trial" :class="tagClass('primary')">试运行</span></span
+                  >
+                  <span
+                    class="block truncate text-xs text-muted-foreground"
+                    :title="row.state.reason || undefined"
+                    >{{ row.access
+                    }}<template v-if="row.state.reason"> · {{ row.state.reason }}</template></span
                   >
                 </span>
               </span>

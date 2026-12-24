@@ -260,41 +260,21 @@ describe('行展示', () => {
     expect(creditsReleased(article('c', { generation: generation() }))).toBe(false)
     expect(failureReason(article('d'))).toBe('生成失败')
   })
-  it('引用平台选项：品牌已启用采集目标的引擎去重，显示模型名；停用或未添加的目标不出现', () => {
-    const target = (
-      targetId: string | null,
-      engine: string,
-      enabled = true,
-    ): Schema<'CollectionTargetView'> => ({
-      targetId,
-      engine,
-      locale: 'zh-CN',
-      displayName: engine,
-      answerCapability: '',
-      availability: '',
-      captureMode: '',
-      citationCapability: '',
-      country: 'CN',
+  it('引用平台选项：品牌已启用的平台，显示模型名；停用的平台不出现', () => {
+    const platform = (platformKey: string, enabled = true) => ({
+      platformKey,
+      displayName: platformKey,
       enabled,
-      evidenceClass: '',
-      provider: '',
-      searchQueryCapability: '',
     })
     expect(
-      engineOptions([
-        target('t1', 'doubao'),
-        target(null, 'kimi'),
-        target('t2', 'deepseek'),
-        target('t3', 'DeepSeek'),
-        target('t4', 'copilot', false),
-      ]),
+      engineOptions([platform('doubao'), platform('deepseek'), platform('copilot', false)]),
     ).toEqual([
       { value: 'doubao', label: '豆包' },
       { value: 'deepseek', label: 'DeepSeek' },
     ])
     expect(engineOptions(undefined)).toEqual([])
-    // URL 中的引擎已不在启用目标里：补一项，仍可显示为已筛选
-    expect(engineOptions([target('t1', 'doubao')], 'kimi').map((item) => item.value)).toEqual([
+    // URL 中的平台已停用：补一项，仍可显示为已筛选
+    expect(engineOptions([platform('doubao')], 'kimi').map((item) => item.value)).toEqual([
       'doubao',
       'kimi',
     ])
@@ -453,8 +433,8 @@ describe('AI 引用发现与追踪计费（027）', () => {
       discovery: {
         checkId: 'chk-1',
         discoveredAt: '2026-10-19T08:00:00Z',
-        provider: 'cloro',
         engine: 'chatgpt',
+        platformKey: 'chatgpt',
       },
     })
     expect(

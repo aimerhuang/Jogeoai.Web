@@ -3,10 +3,13 @@ import { computed } from 'vue'
 import { ListFilter, RefreshCw } from 'lucide-vue-next'
 import MultiSelectChip from '@/components/common/MultiSelectChip.vue'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
@@ -15,6 +18,8 @@ import IdFilterInput from '../components/IdFilterInput.vue'
 import NumberFilterInput from '../components/NumberFilterInput.vue'
 import RunsTable from '../components/RunsTable.vue'
 import {
+  CHANNEL_OPTIONS,
+  platformOptions,
   PROVIDER_OPTIONS,
   RANGE_OPTIONS,
   RUN_STATES,
@@ -36,6 +41,15 @@ function set<K extends keyof RunFilters>(key: K, value: RunFilters[K]) {
 const stateModel = computed({
   get: () => filters.value.state,
   set: (value: string) => set('state', value as MonitoringRunState),
+})
+const platformModel = computed({
+  get: () => filters.value.platform ?? ALL,
+  set: (value: string) => set('platform', value === ALL ? null : value),
+})
+const platforms = computed(() => platformOptions(filters.value.platform))
+const channelModel = computed({
+  get: () => filters.value.channel ?? ALL,
+  set: (value: string) => set('channel', value === ALL ? null : (value as RunFilters['channel'])),
 })
 const providerModel = computed({
   get: () => filters.value.provider ?? ALL,
@@ -74,8 +88,34 @@ const defaultRange = computed(() =>
           :selected="filters.status"
           @update:selected="(value) => set('status', value as MonitoringRunStatus[])"
         />
+        <Select v-model="platformModel">
+          <SelectTrigger class="w-40" aria-label="平台"><SelectValue /></SelectTrigger>
+          <SelectContent class="max-h-80">
+            <SelectItem :value="ALL">全部平台</SelectItem>
+            <SelectGroup v-for="section in platforms" :key="section.group">
+              <SelectLabel>{{ section.label }}</SelectLabel>
+              <SelectItem v-for="item in section.options" :key="item.value" :value="item.value">
+                {{ item.label }}
+              </SelectItem>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <Select v-model="channelModel">
+          <SelectTrigger class="w-32" aria-label="渠道"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem :value="ALL">全部渠道</SelectItem>
+            <SelectItem v-for="item in CHANNEL_OPTIONS" :key="item.value" :value="item.value">
+              {{ item.label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
         <Select v-model="providerModel">
-          <SelectTrigger class="w-44" aria-label="Provider"><SelectValue /></SelectTrigger>
+          <SelectTrigger
+            class="w-44"
+            aria-label="Provider"
+            title="按接入方筛选，用于国外平台与历史轮次"
+            ><SelectValue
+          /></SelectTrigger>
           <SelectContent>
             <SelectItem :value="ALL">全部 Provider</SelectItem>
             <SelectItem v-for="item in PROVIDER_OPTIONS" :key="item.value" :value="item.value">
@@ -110,9 +150,16 @@ const defaultRange = computed(() =>
           :max="STUCK_MAX"
           integer
           :disabled="filters.state === 'finished' || filters.minFailurePercent !== null"
-          hint="只对进行中的轮次，按创建时间算；App 周期轮次会进行数天，建议配合 Provider 使用"
+          hint="只对进行中的轮次，按创建时间算；国内平台的低频轮次会进行较久，建议配合平台使用"
           @update:model-value="(value) => set('stuckMinutes', value)"
         />
+        <label class="flex h-8 items-center gap-2 text-sm">
+          <Checkbox
+            :model-value="filters.backupOnly"
+            @update:model-value="(checked) => set('backupOnly', checked === true)"
+          />
+          只看备用补采
+        </label>
         <Button
           class="ml-auto"
           variant="ghost"
@@ -142,7 +189,7 @@ const defaultRange = computed(() =>
       <p class="text-xs text-muted-foreground">
         按创建时间倒序，不自动刷新。失败率只对已结束的轮次，卡住时长只对进行中的轮次；跨度最长 7
         天。
-        检测数取轮次行上的汇总：桌面网页轮次的失败按采集任务计、包含仍会重试的任务，进行中时失败偏大、未结束偏小。
+        检测数取轮次行上的汇总：历史的桌面网页轮次失败按采集任务计、包含仍会重试的任务，进行中时失败偏大、未结束偏小。
       </p>
     </section>
 

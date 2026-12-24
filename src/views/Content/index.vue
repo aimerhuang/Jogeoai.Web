@@ -55,8 +55,8 @@ const canWrite = computed(() => canWriteContent(role.value))
 
 // ---------- 筛选与 URL ----------
 // 换品牌后 URL 中的引用平台、标签 ID 属于原品牌：丢弃。改版前的旧参数与无法识别的取值回退默认。
-// 本页不提供采集渠道筛选，旧链接里的 collectionScope 一并丢弃。两种情况都立即把 URL 改写为规范形式。
-const initial = { ...filtersFromQuery(route.query), collectionScope: undefined }
+// 旧链接里的采集渠道参数一并丢弃。两种情况都立即把 URL 改写为规范形式。
+const initial = filtersFromQuery(route.query)
 const switched = brandChangedSinceLastPage(scope.siteId)
 const filters = ref<ArticleFilters>(switched ? dropBrandScopedIds(initial) : initial)
 const initialQuery = filtersToQuery(filters.value)

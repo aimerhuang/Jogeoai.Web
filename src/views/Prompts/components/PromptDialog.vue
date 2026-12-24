@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Loader2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,12 +20,12 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { collectionApi } from '@/api/collection'
 import type { Tag } from '@/api/tags'
 import { errorMessage } from '@/utils/request'
 import TargetScopePicker from '../create/TargetScopePicker.vue'
-import { scopeTargetsFrom } from '../create/logic'
+import { loadScopeTargets } from '../scopeTargets'
 import type { ScopeTarget } from '../create/types'
+import { domesticNotice, editedDomesticReason } from '../domesticEligibility'
 import type { PromptPatchInput, PromptViewWithGroup, PromptWriteInput } from '@/api/prompts'
 import { canDisable, LOCALES, NO_VISIBLE_SCOPE_LABEL, scopeHasNoVisiblePlatform } from '../logic'
 import type { GroupRowModel } from '../usePromptsPage'
@@ -56,7 +56,7 @@ const groupId = ref(NONE)
 const tagIds = ref<string[]>([])
 const enabled = ref(true)
 const error = ref('')
-// 平台范围：all = 品牌启用的全部可监控平台；custom = 只在所选平台监测。
+// 平台范围：all = 品牌启用的全部平台；custom = 只在所选平台监测。
 const scopeMode = ref<'all' | 'custom'>('all')
 const scopeKeys = ref<string[]>([])
 const scopeTargets = ref<ScopeTarget[]>([])
@@ -65,16 +65,16 @@ const scopeError = ref('')
 const scopeLoaded = ref(false)
 let scopeVersion = 0
 
-async function loadScopeTargets() {
+async function refreshScopeTargets() {
   const site = props.siteId
   const version = ++scopeVersion
   scopeError.value = ''
   scopeLoaded.value = false
   if (!site) return
   try {
-    const view = await collectionApi.targets(site)
+    const loaded = await loadScopeTargets(site)
     if (version !== scopeVersion) return
-    scopeTargets.value = scopeTargetsFrom(view.items)
+    scopeTargets.value = loaded
     scopeLoaded.value = true
   } catch (failure) {
     if (version === scopeVersion) scopeError.value = `读取 AI 平台失败：${errorMessage(failure)}`
@@ -95,8 +95,8 @@ watch(
     tagIds.value = prompt?.tags.map((tag) => tag.tagId) ?? []
     enabled.value = prompt?.enabled ?? true
     scopeMode.value = prompt?.targetScope === 'custom' ? 'custom' : 'all'
-    scopeKeys.value = [...(prompt?.targetKeys ?? [])]
-    if (prompt) void loadScopeTargets()
+    scopeKeys.value = [...(prompt?.platformKeys ?? [])]
+    if (prompt) void refreshScopeTargets()
   },
   { immediate: true },
 )
@@ -110,7 +110,7 @@ const allowDisable = computed(() =>
 )
 const length = computed(() => content.value.length)
 /**
- * 自定义范围但已选平台全部在全系统停用（服务端返回 targetKeys 为空）：显示为「自定义（当前无可用平台）」，
+ * 自定义范围但已选平台全部在全系统停用（服务端返回 platformKeys 为空）：显示为「自定义（当前无可用平台）」，
  * 不要求重新选择平台即可保存其他修改（不发送范围，服务端保留这些隐藏平台）。
  */
 const noVisibleScope = computed(() => !!props.prompt && scopeHasNoVisiblePlatform(props.prompt))
@@ -119,25 +119,45 @@ const scopeEmptyNotice = computed(() =>
     ? `${NO_VISIBLE_SCOPE_LABEL}：所选平台已在全系统停用，本轮不采集，模型重新启用后自动恢复；也可重新选择平台或改为全部平台。`
     : '',
 )
-/** 已保存但品牌现已停用或不可监控的平台，保存时会被移除。 */
+/** 已保存但品牌现已停用的平台，保存时会被移除。 */
 const staleKeys = computed(() =>
   scopeLoaded.value
-    ? scopeKeys.value.filter((key) => !scopeTargets.value.some((target) => target.targetKey === key))
+    ? scopeKeys.value.filter(
+        (key) => !scopeTargets.value.some((target) => target.platformKey === key),
+      )
     : [],
+)
+
+/** 国内平台不采集这条提问时的即时提示（只提示，不阻止保存）；内容为空由必填校验说明。 */
+const domesticText = computed(() =>
+  content.value.trim()
+    ? domesticNotice(
+        editedDomesticReason(props.prompt, content.value),
+        scopeMode.value === 'all'
+          ? scopeTargets.value
+          : scopeTargets.value.filter((target) => scopeKeys.value.includes(target.platformKey)),
+      )
+    : '',
 )
 
 function toggleTag(tagId: string) {
   if (tagIds.value.includes(tagId)) tagIds.value = tagIds.value.filter((id) => id !== tagId)
   else if (tagIds.value.length < 50) tagIds.value = [...tagIds.value, tagId]
 }
+const errorLine = ref<HTMLElement | null>(null)
+/** 校验失败：说明在提问内容下方，表单已滚到别处时滚回可见位置。 */
+function reject(message: string) {
+  error.value = message
+  void nextTick(() => errorLine.value?.scrollIntoView({ block: 'center' }))
+}
 function submit() {
   const text = content.value.trim()
   if (!text) {
-    error.value = '请输入提问内容'
+    reject('请输入提问内容')
     return
   }
   if (text.length > 10000) {
-    error.value = '提问内容长度必须为 1-10000 字符'
+    reject('提问内容长度必须为 1-10000 字符')
     return
   }
   if (
@@ -146,7 +166,7 @@ function submit() {
     !scopeKeys.value.length &&
     !noVisibleScope.value
   ) {
-    error.value = '请至少选择一个 AI 平台，或改为全部平台'
+    reject('请至少选择一个 AI 平台，或改为全部平台')
     return
   }
   error.value = ''
@@ -166,20 +186,20 @@ function submit() {
   const prompt = props.prompt
   if (prompt) {
     const keys = scopeKeys.value.filter((key) => !staleKeys.value.includes(key))
-    const before = [...(prompt.targetKeys ?? [])].sort().join('|')
+    const before = [...(prompt.platformKeys ?? [])].sort().join('|')
     const changed = prompt.targetScope !== 'custom' || [...keys].sort().join('|') !== before
     if (scopeMode.value === 'all' && prompt.targetScope === 'custom') data.resetTargetScope = true
     else if (scopeMode.value === 'custom' && changed) {
       // 空数组在 PATCH 中表示「恢复全部平台」，绝不能因平台全部停用而隐式发送。
       if (!keys.length) {
-        error.value = '所选平台均已停用或不可监控，请重新选择，或改为全部平台'
+        reject('所选平台均已停用，请重新选择，或改为全部平台')
         return
       }
       if (!scopeLoaded.value) {
-        error.value = 'AI 平台列表尚未读取成功，暂不能修改平台范围'
+        reject('AI 平台列表尚未读取成功，暂不能修改平台范围')
         return
       }
-      data.targetKeys = keys
+      data.platformKeys = keys
     }
   }
   emit('save', data)
@@ -188,14 +208,17 @@ function submit() {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-xl">
+    <!-- 平台多、窗口矮时只滚动表单，标题与保存按钮始终可见。 -->
+    <DialogContent
+      class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-xl"
+    >
       <DialogHeader>
         <DialogTitle>{{ isEdit ? '编辑提问' : '创建提问' }}</DialogTitle>
         <DialogDescription>
           提问会按所属分组参与监控；修改内容会生成新版本并保留历史回答。
         </DialogDescription>
       </DialogHeader>
-      <form class="space-y-4" @submit.prevent="submit">
+      <form class="-mx-4 space-y-4 overflow-y-auto px-4 py-1" @submit.prevent="submit">
         <div class="space-y-1.5">
           <Label for="prompt-content">提问内容 <span class="text-destructive">*</span></Label>
           <Textarea
@@ -206,10 +229,13 @@ function submit() {
             placeholder="例如：住宅排水支管是复壁管，怎样用管道内镜修复？"
           />
           <div class="flex justify-between text-xs text-muted-foreground">
-            <span v-if="error" class="text-destructive">{{ error }}</span>
+            <span v-if="error" ref="errorLine" class="text-destructive" role="alert">{{
+              error
+            }}</span>
             <span v-else />
             <span class="tabular-nums">{{ length }} / 10000</span>
           </div>
+          <p v-if="domesticText" class="text-xs text-amber-700" role="status">{{ domesticText }}</p>
         </div>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div class="space-y-1.5">
@@ -285,14 +311,18 @@ function submit() {
               role="radio"
               :aria-checked="scopeMode === option.value"
               class="rounded-lg border px-3 py-1 text-sm"
-              :class="scopeMode === option.value ? 'border-primary/40 bg-primary-soft text-primary' : 'hover:bg-muted'"
+              :class="
+                scopeMode === option.value
+                  ? 'border-primary/40 bg-primary-soft text-primary'
+                  : 'hover:bg-muted'
+              "
               @click="scopeMode = option.value"
             >
               {{ option.label }}
             </button>
           </div>
           <p v-if="scopeMode === 'all'" class="text-xs text-muted-foreground">
-            在品牌启用的全部可监控平台上监测，品牌新增平台时自动覆盖。
+            在品牌启用的全部平台上监测，品牌新增平台时自动覆盖。
           </p>
           <template v-else>
             <TargetScopePicker
@@ -303,7 +333,7 @@ function submit() {
               hint="该提问只在所选平台上监测；品牌停用某平台后，该平台不再采集。"
             />
             <p v-if="staleKeys.length" class="text-xs text-amber-700">
-              有 {{ staleKeys.length }} 个已选平台已停用或不可监控，保存后将移除。
+              有 {{ staleKeys.length }} 个已选平台已停用，保存后将移除。
             </p>
           </template>
         </div>

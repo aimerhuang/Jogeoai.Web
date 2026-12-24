@@ -8,29 +8,35 @@ import PageTabs from '@/components/layout/PageTabs.vue'
 import { pageTabBadges } from '@/components/layout/pageTabs'
 import { Button } from '@/components/ui/button'
 import BackfillResultDialog from '@/views/Admin/backfill/BackfillResultDialog.vue'
-import { createModelConfigContext } from './context'
 import {
-  backfillDescription,
-  channelDisableDescription,
-  disableDescription,
-  issueCounts,
-  type ModelTab,
-} from './logic'
+  MODEL_BACKFILL_RESULT_DESCRIPTION,
+  modelBackfillDescription,
+} from '@/views/Admin/backfill/logic'
+import { createModelConfigContext } from './context'
+import { channelDisableDescription, disableDescription, issueCounts, type ModelTab } from './logic'
 
 const context = createModelConfigContext()
-const { page, pendingDisable, pendingChannel, pendingBackfill, backfillRow, hasUnsaved, issues } =
-  context
+const {
+  page,
+  pendingDisable,
+  pendingChannel,
+  pendingBackfill,
+  backfillRow,
+  hasUnsaved,
+  issues,
+  closableRoutes,
+} = context
 const { forbidden, working } = page
 const route = useRoute()
 
 const intro: Record<ModelTab, { title: string; description: string }> = {
   AdminModelConfig: {
     title: '总控',
-    description: '采集健康度一览；渠道开关和每个模型的全局启用都在这里。',
+    description: '采集健康度一览；采集方式紧急开关和每个模型的全局启用都在这里。',
   },
   AdminModelDomestic: {
     title: '国内大模型',
-    description: '豆包、DeepSeek、千问等国内大模型的官方 API 连接，逐个配置与测试。',
+    description: '逐个查看和修改国内大模型的主备采集渠道；官方接口只供公开行业榜单使用。',
   },
   AdminModelCloro: {
     title: '国外大模型',
@@ -54,6 +60,8 @@ const loading = computed(() =>
     page.pool,
     page.visibility,
     page.channels,
+    page.routes,
+    page.routeMetrics,
     page.articleModels,
     ...Object.values(page.answers),
   ].some((source) => source.loading),
@@ -182,7 +190,7 @@ watch(forbidden, (denied) => {
       v-if="pendingBackfill"
       open
       :title="`补采今日：${pendingBackfill.name}？`"
-      :description="backfillDescription(pendingBackfill.name)"
+      :description="modelBackfillDescription(pendingBackfill.name)"
       confirm-text="开始补采"
       @update:open="(open) => !open && (pendingBackfill = null)"
       @confirm="startBackfill()"
@@ -190,7 +198,7 @@ watch(forbidden, (denied) => {
     <BackfillResultDialog
       v-if="backfillRow"
       :title="`补采今日：${backfillRow.name}`"
-      description="只补该模型当前周期还缺的组合。「API 已发起」「App 新排队」「网页新排队」按品牌、「积分不足」「其他跳过」按「品牌 × 渠道」统计，「App 重新下发」「网页重新下发」「正在采集中」按组合统计；渠道不适用的不计。涉及品牌不含内部系统团队和已删除团队，可能少于列表中启用该模型的品牌数。"
+      :description="MODEL_BACKFILL_RESULT_DESCRIPTION"
       empty-text="没有用到该模型的品牌。"
       :loading="backfilling"
       :error="page.feedback('backfill')"
@@ -205,7 +213,11 @@ watch(forbidden, (denied) => {
       :busy="closingChannel"
       :title="`关闭「${pendingChannel.name}」？`"
       :description="
-        channelDisableDescription(pendingChannel.channel, pendingChannel.view.affectedBrands)
+        channelDisableDescription(
+          pendingChannel.channel,
+          pendingChannel.view.affectedBrands,
+          closableRoutes,
+        )
       "
       confirm-text="关闭"
       @update:open="(open) => !open && !closingChannel && (pendingChannel = null)"

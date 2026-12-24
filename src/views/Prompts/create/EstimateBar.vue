@@ -13,25 +13,31 @@ const props = defineProps<{
   error: string
   selectedCount: number
   targetCount: number
-  hasApp: boolean
-  /** 平台范围含网页端（网页端检测另计）。 */
-  hasWeb?: boolean
+  /** 不采集国内平台的条数；没有选国内平台时为 0。 */
+  ineligibleCount?: number
+  /** 本次新增里有国内平台的检测：积分不足时可先采一部分。 */
+  hasDomesticChecks?: boolean
+  /** 已选但暂不可用的平台名称。 */
+  unavailableNames?: string[]
   /** 前端校验得到的阻止原因（额度、空平台、清单问题等）。 */
   localBlockers: string[]
   /** 超出套餐提问额度的条数；大于 0 时给出「升级套餐」入口（PRD R4.5）。 */
   quotaOver?: number
 }>()
-const instant = computed(() => instantCollectionEstimate(props.estimate))
-/** 不计入本预估的渠道：手机 App、网页端各自另计。 */
-const separateNote = computed(() =>
-  props.hasApp && props.hasWeb
-    ? '（App 与网页端另计）'
-    : props.hasApp
-      ? '（App 另计）'
-      : props.hasWeb
-        ? '（网页端另计）'
-        : '',
-)
+const instant = computed(() => instantCollectionEstimate(props.estimate, props.hasDomesticChecks))
+const instantText = computed(() => {
+  if (!instant.value?.shortfall) return '创建后立即采集一轮'
+  return instant.value.partial
+    ? '余额不足，首轮可能只采集一部分'
+    : '余额不足，首轮顺延到下次计划采集'
+})
+/** 没有计入预估的部分：不采国内平台的提问、暂不可用的平台。 */
+const exclusions = computed(() => [
+  ...(props.ineligibleCount ? [`${props.ineligibleCount} 条不采集国内平台，未计入预计消耗`] : []),
+  ...(props.unavailableNames?.length
+    ? [`${props.unavailableNames.join('、')}暂不可用，未计入预计消耗`]
+    : []),
+])
 </script>
 
 <template>
@@ -52,25 +58,29 @@ const separateNote = computed(() =>
           >，每日约
           <strong class="tabular-nums">{{ formatCredits(estimate.addedCreditsPerRound) }}</strong>
           积分
-          <span v-if="separateNote" class="text-muted-foreground">{{ separateNote }}</span>
         </span>
         <span
           v-if="instant && instant.checks > 0"
           class="flex items-center gap-1 text-muted-foreground"
         >
           <Zap class="size-3.5 text-primary" aria-hidden="true" />
-          {{ instant.shortfall > 0 ? '余额不足，首轮顺延到下次计划采集' : '创建后立即采集一轮' }}
+          {{ instantText }}
         </span>
       </template>
       <span v-else-if="error" class="text-destructive">{{ error }}</span>
     </div>
+    <template v-if="estimate">
+      <p v-for="text in exclusions" :key="text" class="text-xs text-amber-700">{{ text }}</p>
+    </template>
     <p
       v-if="estimate && Number(estimate.shortfall) > 0"
       class="flex items-center gap-1.5 text-amber-700"
     >
       <AlertTriangle class="size-4 shrink-0" aria-hidden="true" />
       余额不足以支付下一轮监测（差 {{ formatCredits(estimate.shortfall) }} 积分），仍可创建。
-      <RouterLink :to="{ name: 'Subscription' }" class="font-medium underline">充值</RouterLink>
+      <RouterLink :to="{ name: 'Subscription' }" class="shrink-0 font-medium underline"
+        >充值</RouterLink
+      >
     </p>
     <ul
       v-if="localBlockers.length || estimate?.blockers.length"

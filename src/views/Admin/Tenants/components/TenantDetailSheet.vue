@@ -111,7 +111,9 @@ async function copy(label: string, value: string) {
 
 <template>
   <Sheet :open="open" @update:open="(value) => !value && emit('close')">
-    <SheetContent class="w-full gap-0 overflow-y-auto data-[side=right]:sm:max-w-3xl">
+    <SheetContent
+      class="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-3xl"
+    >
       <template v-if="detail">
         <SheetHeader>
           <SheetTitle class="flex flex-wrap items-center gap-2 pr-8">
@@ -388,7 +390,8 @@ async function copy(label: string, value: string) {
             <p v-if="!detail.members.items.length" class="text-sm text-muted-foreground">
               没有成员。
             </p>
-            <div v-else class="overflow-x-auto rounded-lg border">
+            <!-- relative：表头里绝对定位的 sr-only 文字由这里裁剪，否则会把整个抽屉撑出横向滚动。 -->
+            <div v-else class="relative overflow-x-auto rounded-lg border">
               <table class="w-full min-w-[620px] text-sm">
                 <thead class="bg-muted/40 text-xs text-muted-foreground">
                   <tr>
@@ -566,11 +569,6 @@ async function copy(label: string, value: string) {
                 <dt class="text-muted-foreground">套餐功能</dt>
                 <dd class="text-muted-foreground">没有订阅记录，无套餐功能标记</dd>
               </template>
-              <dt class="text-muted-foreground">App 渠道</dt>
-              <dd>
-                <span v-if="detail.features.appChannelOpen" :class="tagClass('good')">已开放</span>
-                <span v-else :class="tagClass()">未开放</span>
-              </dd>
               <dt class="text-muted-foreground">首页免费体检内部租户</dt>
               <dd>{{ detail.features.isFreeCheckTenant ? '是' : '否' }}</dd>
               <dt class="text-muted-foreground">有效 MCP 令牌</dt>

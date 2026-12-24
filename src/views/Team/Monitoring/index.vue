@@ -40,7 +40,7 @@ const {
 } = page
 const { globalFrequency, mixed: frequencyMixed } = frequency
 
-const summary = computed(() => matrixSummary(draft.value, null))
+const summary = computed(() => matrixSummary(draft.value))
 const mixedNote = computed(() =>
   frequencyMixed.value
     ? canEdit.value
@@ -48,13 +48,6 @@ const mixedNote = computed(() =>
       : TEAM_MONITORING_TEXT.frequencyMixedReadonly
     : '',
 )
-const hasApp = computed(() => draft.value.some((row) => row.channel === 'app'))
-const hasWeb = computed(() => draft.value.some((row) => row.channel === 'web'))
-/** 手机 App 与网页端行的「基础 X 积分/次」：取最近一次预估的单价（与草稿无关）；还没有预估（只读、未选任何项）时不显示。 */
-const unitPrice = computed(() => {
-  const value = Number(brandEditor.estimate.value?.unitPrice)
-  return Number.isFinite(value) && value > 0 ? value : null
-})
 const zone = computed(() => brandTimeZone.value ?? '品牌时区')
 function retryEditor() {
   if (catalog.error.value) void catalog.reload()
@@ -125,15 +118,12 @@ function retryEditor() {
           :baseline="baseline"
           :frequency="globalFrequency"
           :readonly="!canEdit"
-          :unit-price="unitPrice"
           @update:model-value="frequency.edit"
         />
         <ScheduleSettings
           :frequency="globalFrequency"
           :readonly="!canEdit || saving"
           :zone="zone"
-          :has-app="hasApp"
-          :has-web="hasWeb"
           :mixed-note="mixedNote"
           @update:frequency="frequency.setGlobalFrequency"
         />

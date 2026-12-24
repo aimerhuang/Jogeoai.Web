@@ -1,18 +1,17 @@
-import { collectionMethodLabel } from '@/utils/modelGroup'
 import { parseDate } from '@internationalized/date'
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
-import type { ReputationParams } from '@/api/reputation'
+import type { SitePlatform } from '@/api/collection'
+import type { ReputationParams, ReputationPlatform } from '@/api/reputation'
 import { CHART_BRAND, CHART_STATUS } from '@/components/charts/theme'
 import type { Schema } from '@/types'
+import { modelGroupOf, type ModelGroup } from '@/utils/modelGroup'
 import { resolveModelName } from '@/utils/modelName'
 import { ApiError } from '@/utils/request'
 import type { CitationWindow } from '@/utils/window'
 import { customRangeError, customWindow, localDay } from '@/views/Insights/logic'
 
-export type ReputationSummary = Schema<'ReputationSummaryView'>
+export type { ReputationPlatform, ReputationSummary } from '@/api/reputation'
 export type ReputationScore = Schema<'ReputationScore'>
-export type ReputationPlatform = Schema<'ReputationPlatformView'>
-export type ReputationPlatformWithoutData = Schema<'ReputationPlatformWithoutData'>
 export type ReputationQuestion = Schema<'ReputationQuestionView'>
 export type ReputationTerm = Schema<'ReputationTermView'>
 export type ReputationTermGroups = Schema<'ReputationTermGroups'>
@@ -63,7 +62,7 @@ export interface ReputationFilters {
   /** 当日数据的当地日期 YYYY-MM-DD；空串表示品牌时区的今天。 */
   day: string
   promptIds: string[]
-  /** 所选模型（engine，可多个）；空数组表示全部模型。卡片、热力图与分线仍按平台（接入方 + 模型 + 采集方式）拆分。 */
+  /** 所选模型（engine，可多个）；空数组表示全部模型。 */
   engines: string[]
 }
 
@@ -90,24 +89,11 @@ function validDay(value: unknown): value is string {
   }
 }
 
-export interface PlatformIdentity {
-  key: string
-  provider: string
-  engine: string
-  captureMode: string
-}
-
-/** 平台键 provider|engine|captureMode → 三元组；格式不对返回 null（不发给后端）。 */
-export function parsePlatformKey(key: unknown): PlatformIdentity | null {
-  if (typeof key !== 'string') return null
-  const parts = key.split('|')
-  if (parts.length !== 3 || parts.some((part) => !part.trim())) return null
-  const [provider, engine, captureMode] = parts.map((part) => part.trim()) as [
-    string,
-    string,
-    string,
-  ]
-  return { key: `${provider}|${engine}|${captureMode}`, provider, engine, captureMode }
+/** 旧链接的平台键（接入方|模型|采集方式）→ 其中的模型代码；格式不对返回空串。 */
+export function legacyPlatformEngine(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const parts = value.split('|').map((part) => part.trim())
+  return parts.length === 3 && parts.every(Boolean) ? parts[1]! : ''
 }
 
 function queryList(value: unknown): string[] {
@@ -149,8 +135,8 @@ export function filtersToQuery(filters: ReputationFilters): Record<string, strin
 }
 
 /**
- * 无效日期、超 366 天的自定义范围都回退默认值。旧链接的 platform=provider|engine|mode 取其中的模型；
- * collectionScope、device 被忽略（报表一律按全渠道口径）。
+ * 无效日期、超 366 天的自定义范围都回退默认值。旧链接的 platform=接入方|模型|采集方式 取其中的模型；
+ * 采集渠道参数被忽略（报表一律按平台合并）。
  */
 export function filtersFromQuery(
   query: LocationQuery | Record<string, unknown>,
@@ -173,7 +159,7 @@ export function filtersFromQuery(
     ? { from, to, engines: queryList(query.engine), tags: tags.filter((tag): tag is string => typeof tag === 'string' && !!tag),
         snapshotToken: typeof query.snapshotToken === 'string' ? query.snapshotToken : undefined }
     : undefined
-  const legacy = parsePlatformKey(query.platform)?.engine
+  const legacy = legacyPlatformEngine(query.platform)
   return {
     ...(insight && { insight }),
     view,
@@ -231,7 +217,6 @@ export function buildReputationParams(
     from: filters.insight?.from ?? window.from,
     to: filters.insight?.to ?? window.to,
     view: filters.view,
-    collectionScope: 'all',
   }
   if (window.timeZone) params.timeZone = window.timeZone
   if (filters.insight?.engines.length) params.engine = [...filters.insight.engines]
@@ -243,91 +228,44 @@ export function buildReputationParams(
 
 // ---------- 平台 ----------
 
-/**
- * 采集目标里的 captureMode 与分析口径不同：历史上登记为 consumer_web 的国内目标，
- * 其回答在分析中记为 scraped（后端 Modes 只有 api / scraped）。
- */
-export function analyticsCaptureMode(mode: string): string {
-  return mode === 'consumer_web' ? 'scraped' : mode
-}
-
-export interface PlatformOption extends PlatformIdentity {
-  /** 后端 displayName（引擎代码或目录名）。 */
+export interface PlatformOption {
+  /** 平台标识，即模型代码；卡片、热力图列、趋势分线与模型筛选共用。 */
+  platformKey: string
+  /** 后端 displayName（模型代码或目录名）。 */
   displayName: string
+  group: ModelGroup
 }
 
-/** 平台芯片：已启用目标（按分析口径换算 captureMode）∪ 响应中出现的平台，按平台键去重，目标顺序优先。 */
+/** 平台 = 已启用平台 ∪ 响应中出现的平台，每个平台一项，已启用平台的顺序优先。 */
 export function platformOptions(
-  targets: readonly Pick<
-    Schema<'CollectionTargetView'>,
-    'provider' | 'engine' | 'captureMode' | 'displayName' | 'enabled'
-  >[],
-  observed: readonly Pick<
-    ReputationPlatform,
-    'platformKey' | 'provider' | 'engine' | 'captureMode' | 'displayName'
-  >[] = [],
+  platforms: readonly Pick<SitePlatform, 'platformKey' | 'displayName' | 'group' | 'enabled'>[],
+  observed: readonly Pick<ReputationPlatform, 'platformKey' | 'displayName'>[] = [],
 ): PlatformOption[] {
   const options = new Map<string, PlatformOption>()
-  for (const target of targets) {
-    if (!target.enabled) continue
-    const captureMode = analyticsCaptureMode(target.captureMode)
-    const key = `${target.provider}|${target.engine}|${captureMode}`
-    if (!options.has(key))
-      options.set(key, {
-        key,
-        provider: target.provider,
-        engine: target.engine,
-        captureMode,
-        displayName: target.displayName,
-      })
-  }
-  for (const item of observed)
-    if (!options.has(item.platformKey))
-      options.set(item.platformKey, {
-        key: item.platformKey,
-        provider: item.provider,
-        engine: item.engine,
-        captureMode: item.captureMode,
-        displayName: item.displayName,
-      })
+  for (const { platformKey, displayName, group, enabled } of platforms)
+    if (enabled && !options.has(platformKey))
+      options.set(platformKey, { platformKey, displayName, group })
+  for (const { platformKey, displayName } of observed)
+    if (!options.has(platformKey))
+      options.set(platformKey, { platformKey, displayName, group: modelGroupOf(platformKey) })
   return [...options.values()]
 }
 
-/**
- * 平台显示名：resolveModelName(engine, displayName)；同一模型出现多次时按采集方式追加「· 官方接口」「· App」「· 其他」，
- * 仍重名再追加序号，任何情况下不显示接入方代码。键始终是 platformKey。
- */
+/** 平台显示名 = 模型名；键为 platformKey。 */
 export function platformLabels(
-  platforms: readonly Pick<
-    PlatformOption,
-    'key' | 'provider' | 'engine' | 'captureMode' | 'displayName'
-  >[],
+  platforms: readonly Pick<PlatformOption, 'platformKey' | 'displayName'>[],
 ): Map<string, string> {
-  const unique = new Map<string, (typeof platforms)[number]>()
-  for (const item of platforms) if (!unique.has(item.key)) unique.set(item.key, item)
-  const list = [...unique.values()]
-  const base = (item: (typeof list)[number]) => resolveModelName(item.engine, item.displayName)
-  const count = (values: string[], value: string) => values.filter((v) => v === value).length
-  const bases = list.map(base)
-  const withMode = list.map((item, index) =>
-    count(bases, bases[index]!) > 1
-      ? `${bases[index]} · ${collectionMethodLabel(item.provider, item.captureMode)}`
-      : bases[index]!,
+  return new Map(
+    platforms.map((item) => [
+      item.platformKey,
+      resolveModelName(item.platformKey, item.displayName),
+    ]),
   )
-  const labels = new Map<string, string>()
-  const seen = new Map<string, number>()
-  list.forEach((item, index) => {
-    const label = withMode[index]!
-    const order = (seen.get(label) ?? 0) + 1
-    seen.set(label, order)
-    labels.set(item.key, count(withMode, label) > 1 ? `${label} ${order}` : label)
-  })
-  return labels
 }
 
-/** 标签缺失（平台不在已知集合里）时退回引擎名。 */
+/** 标签缺失（平台不在已知集合里）时按模型代码取名。 */
 export function platformLabel(labels: Map<string, string>, key: string): string {
-  return labels.get(key) ?? resolveModelName(parsePlatformKey(key)?.engine ?? key)
+  return labels.get(key) ?? resolveModelName(key)
 }
 
 export const PLATFORM_REASON: Readonly<Record<string, string>> = {
@@ -749,7 +687,7 @@ export interface DrillSource {
   termPolarity?: TermPolarity
   /** 单个当地日期。 */
   date?: string
-  /** 平台身份键（卡片、热力图列或趋势分线）；下钻时作为隐藏条件，保证回答记录条数与卡片一致。 */
+  /** 平台（platformKey，即模型代码；来自卡片、热力图列或当日分布）：下钻时锁定为该模型。 */
   platform?: string
   promptId?: string
 }
@@ -768,12 +706,12 @@ export interface DrillContext {
 /**
  * 「大模型回答记录」路由 query。后端只允许在同一快照令牌下收窄 sentiment / term / termPolarity；
  * 按平台、问题或日期收窄（与口碑页筛选不同）会生成新快照，因此只在范围不变且令牌未过期时携带 snapshotToken，
- * 否则以 parentSnapshotToken 继承父快照。口碑快照都按全渠道口径签发，下钻固定带 collectionScope=all。
+ * 否则以 parentSnapshotToken 继承父快照。
  */
 export function toAnswerQuery(source: DrillSource, context: DrillContext): LocationQueryRaw {
   const from = source.date ?? context.dates.from
   const to = source.date ?? context.dates.to
-  const platform = parsePlatformKey(source.platform)
+  const { platform } = source
   const promptIds = source.promptId ? [source.promptId] : [...context.promptIds]
 
   const query: LocationQueryRaw = { from, to }
@@ -790,12 +728,8 @@ export function toAnswerQuery(source: DrillSource, context: DrillContext): Locat
       query.reportEngine = [...context.insight.engines]
     if (context.insight.tags.length) query.tag = [...context.insight.tags]
   }
-  query.collectionScope = 'all'
-  if (platform) {
-    query.engine = platform.engine
-    query.provider = platform.provider
-    query.captureMode = platform.captureMode
-  } else if (context.engines.length) query.engine = [...context.engines]
+  if (platform) query.engine = platform
+  else if (context.engines.length) query.engine = [...context.engines]
   if (promptIds.length) query.promptId = promptIds
   if (source.sentiment) query.sentiment = source.sentiment
   if (source.term) {

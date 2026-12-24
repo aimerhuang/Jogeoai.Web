@@ -26,6 +26,7 @@ const {
   filter,
   filtered,
   totals,
+  kinds,
   runtimeSettings,
   selected,
   bindings,
@@ -107,7 +108,7 @@ function enroll(node: Terminal | null) {
       </p>
       <Tabs v-model="tab" class="gap-4"
         ><TabsList
-          ><TabsTrigger value="devices">终端与模拟器</TabsTrigger
+          ><TabsTrigger value="devices">终端与设备</TabsTrigger
           ><TabsTrigger value="codes">授权码记录</TabsTrigger></TabsList
         >
         <TabsContent value="devices" class="min-w-0 space-y-4">
@@ -119,7 +120,7 @@ function enroll(node: Terminal | null) {
                     label: '采集终端（在线 / 总数）',
                     value: `${totals.onlineTerminals} / ${totals.terminals}`,
                   },
-                  { label: '模拟器总数', value: totals.devices },
+                  { label: '设备总数', value: totals.devices },
                   ...deviceCategories.map(({ label, value }) => ({ label, value: totals[value] })),
                 ]"
                 :key="metric.label"
@@ -136,7 +137,7 @@ function enroll(node: Terminal | null) {
               class="flex flex-wrap items-center justify-between gap-2"
             >
               <Select v-model="filter"
-                ><SelectTrigger class="w-36" aria-label="筛选模拟器状态"
+                ><SelectTrigger class="w-36" aria-label="筛选设备状态"
                   ><SelectValue /></SelectTrigger
                 ><SelectContent
                   ><SelectItem value="all">全部状态</SelectItem
@@ -158,6 +159,7 @@ function enroll(node: Terminal | null) {
               :received-at="lastUpdatedAt"
               :now="now"
               :settings="runtimeSettings"
+              :kinds="kinds"
               @select="selected = $event"
               @changed="changed"
               @reauthorize="enroll"
@@ -177,7 +179,7 @@ function enroll(node: Terminal | null) {
               v-else-if="!filtered.length"
               class="rounded-xl border bg-card px-5 py-8 text-center text-sm text-muted-foreground"
             >
-              没有符合筛选条件的模拟器。
+              没有符合筛选条件的设备。
             </p></template
           >
           <p
@@ -185,7 +187,7 @@ function enroll(node: Terminal | null) {
             role="status"
             class="py-8 text-center text-sm text-muted-foreground"
           >
-            正在加载终端和模拟器…
+            正在加载终端和设备…
           </p>
         </TabsContent>
         <TabsContent value="codes"
@@ -193,7 +195,12 @@ function enroll(node: Terminal | null) {
         /></TabsContent>
       </Tabs>
     </template>
-    <EnrollmentDialog v-model:open="open" :terminal="terminal" @changed="changed" />
+    <EnrollmentDialog
+      v-model:open="open"
+      :terminal="terminal"
+      :terminal-kind="terminal ? kinds.node(terminal.nodeId) : null"
+      @changed="changed"
+    />
     <RuntimeSettingsDialog
       v-if="canEditRuntimeSettings"
       v-model:open="runtimeSettingsOpen"

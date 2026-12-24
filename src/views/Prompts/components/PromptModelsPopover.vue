@@ -2,41 +2,32 @@
 import { computed, ref } from 'vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import AppChannelBadge from '@/components/common/AppChannelBadge.vue'
-import WebChannelBadge from '@/components/common/WebChannelBadge.vue'
 import ModelMark from '@/components/common/ModelMark.vue'
 import type { PromptViewWithGroup } from '@/api/prompts'
+import { PLATFORM_UNAVAILABLE_TEXT } from '@/views/Team/monitoringCards'
 import type { ScopeTarget } from '../create/types'
+import { formatCredits, groupScopeTargets, scopeCost, selectScopeTarget } from '../create/logic'
+import { domesticNotice, domesticReason } from '../domesticEligibility'
 import {
-  formatCredits,
-  groupScopeTargets,
-  selectScopeTarget,
-  scopeTargetLabel,
-} from '../create/logic'
-import {
-  addedTargetKeys,
+  addedPlatforms,
   emptyScopeText,
+  promptPlatforms,
   scopeDraft,
   scopeHasNoVisiblePlatform,
   scopePatch,
   type ScopePatch,
 } from '../logic'
-import type { EngineOption } from '../usePromptsPage'
 import EngineAvatars from './EngineAvatars.vue'
 
 /**
- * 列表行内选择模型（PRD R1）：点击头像打开勾选弹层，选项为品牌已启用的「模型 × 回答模式」单元格，
- * 按「国内大模型」「国外大模型」两组列出。
- * 关闭弹层时有变化才保存（全选 = 全部平台），按 Esc 放弃；至少保留 1 个。新增的模型由服务端立即补采，
- * 底部按当前采样数与单价显示「预计最多」的补采量（当天已采过的由服务端去重）。
+ * 列表行内选择平台（PRD R1）：点击头像打开勾选弹层，选项为品牌已启用的平台，每个平台一项，
+ * 按「国内大模型」「国外大模型」两组列出；暂不可用的也可以选择，恢复后自动采集。
+ * 关闭弹层时有变化才保存（全选 = 全部平台），按 Esc 放弃；至少保留 1 个。新增的平台由服务端立即补采，
+ * 底部显示「预计最多」的补采量（当天已采过的由服务端去重；不可用的平台与不采国内的提问不计入）。
  */
 const props = defineProps<{
   prompt: PromptViewWithGroup
   targets: readonly ScopeTarget[]
-  engines: EngineOption[]
-  /** 每日监控采样数与单价（来自监控视图的 billing）；缺失时采样按 1 计、不显示积分。 */
-  sampleCount?: number | string | null
-  unitPrice?: number | string | null
 }>()
 const emit = defineEmits<{ save: [patch: ScopePatch] }>()
 
@@ -46,14 +37,20 @@ const lastWarning = ref(false)
 let discard = false
 
 const sections = computed(() => groupScopeTargets(props.targets))
-const added = computed(() => addedTargetKeys(props.prompt, draft.value, props.targets))
-const empty = computed(() => emptyScopeText(props.prompt))
-/** 自定义范围的已选平台全部在全系统停用（targetKeys 为空）：显示「自定义（当前无可用平台）」，不当作全部平台。 */
-const noVisible = computed(() => scopeHasNoVisiblePlatform(props.prompt))
-const addedChecks = computed(() => added.value.length * Math.max(1, Number(props.sampleCount) || 1))
-const addedCredits = computed(() =>
-  props.unitPrice == null ? null : addedChecks.value * Number(props.unitPrice),
+const current = computed(() => promptPlatforms(props.prompt, props.targets))
+const reason = computed(() => domesticReason(props.prompt.domesticEligibility))
+const cost = computed(() =>
+  scopeCost(addedPlatforms(props.prompt, draft.value, props.targets), reason.value !== null),
 )
+const notice = computed(() =>
+  domesticNotice(
+    reason.value,
+    props.targets.filter((target) => draft.value.includes(target.platformKey)),
+  ),
+)
+const empty = computed(() => emptyScopeText(props.prompt))
+/** 自定义范围的已选平台全部在全系统停用（platformKeys 为空）：显示「自定义（当前无可用平台）」，不当作全部平台。 */
+const noVisible = computed(() => scopeHasNoVisiblePlatform(props.prompt))
 
 function onOpenChange(value: boolean) {
   // 一次关闭可能连续收到多次 update:open(false)（点击外部 + 焦点移出），只在状态真正变化时处理，避免重复保存。
@@ -90,7 +87,7 @@ function toggle(key: string, value: boolean | 'indeterminate') {
         class="inline-flex min-h-7 items-center justify-center rounded-md px-1.5 py-1 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
         :aria-label="`调整监测平台：${prompt.content}`"
       >
-        <EngineAvatars v-if="engines.length" :engines="engines" />
+        <EngineAvatars v-if="current.length" :platforms="current" />
         <span v-else class="text-xs text-amber-700" :title="empty.title">{{ empty.label }}</span>
       </button>
     </PopoverTrigger>
@@ -109,54 +106,35 @@ function toggle(key: string, value: boolean | 'indeterminate') {
           <li class="px-2 pt-1 text-xs font-medium text-muted-foreground" aria-hidden="true">
             {{ section.label }}
           </li>
-          <li v-for="target in section.targets" :key="target.targetKey">
+          <li v-for="target in section.targets" :key="target.platformKey">
             <label
-              class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm"
-              :class="
-                target.availability !== 'available'
-                  ? 'cursor-not-allowed opacity-60'
-                  : draft.includes(target.targetKey)
-                    ? 'cursor-pointer bg-muted/70'
-                    : 'cursor-pointer hover:bg-muted/50'
-              "
+              class="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm"
+              :class="draft.includes(target.platformKey) ? 'bg-muted/70' : 'hover:bg-muted/50'"
             >
               <Checkbox
-                :model-value="draft.includes(target.targetKey)"
-                :disabled="target.availability !== 'available'"
-                :aria-label="scopeTargetLabel(target)"
-                @update:model-value="toggle(target.targetKey, $event)"
+                :model-value="draft.includes(target.platformKey)"
+                :aria-label="target.displayName"
+                @update:model-value="toggle(target.platformKey, $event)"
               />
-              <ModelMark :engine="target.engine" size="sm" />
-              <!-- 可见顺序与 scopeTargetLabel 一致：「{模型} App」「{模型} 网页」。 -->
-              <span class="min-w-0 flex-1 truncate">{{ target.displayName }}</span>
-              <AppChannelBadge v-if="target.channel === 'app'" />
-              <WebChannelBadge v-else-if="target.channel === 'web'" />
-              <span
-                v-if="target.modeTag"
-                class="shrink-0 rounded-sm bg-muted px-1.5 py-px text-xs leading-4 text-foreground/80"
-                >{{ target.modeTag }}</span
-              >
-              <span
-                v-if="target.availability !== 'available'"
-                class="shrink-0 text-xs text-muted-foreground"
-                >暂不可用</span
-              >
+              <ModelMark :engine="target.platformKey" size="sm" />
+              <span class="min-w-0 flex-1">
+                <span class="block truncate">{{ target.displayName }}</span>
+                <span v-if="!target.available" class="block text-xs text-amber-700">
+                  {{ PLATFORM_UNAVAILABLE_TEXT }}
+                </span>
+              </span>
             </label>
           </li>
         </ul>
       </div>
+      <p v-if="notice" class="px-2 pt-1.5 text-xs text-amber-700">{{ notice }}</p>
       <p v-if="lastWarning" class="px-2 pt-1.5 text-xs text-destructive" role="alert">
         至少选择一个 AI 平台
       </p>
-      <p v-else-if="added.length" class="px-2 pt-1.5 text-xs text-muted-foreground">
-        关闭后保存，新增{{
-          targets.some((target) => target.channel === 'app' || target.channel === 'web')
-            ? ' API '
-            : ''
-        }}平台预计最多补采 <span class="tabular-nums">{{ addedChecks }}</span> 次检测<template
-          v-if="addedCredits !== null"
-          >，约 <span class="tabular-nums">{{ formatCredits(addedCredits) }}</span> 积分</template
-        >
+      <p v-else-if="cost.checks" class="px-2 pt-1.5 text-xs text-muted-foreground">
+        关闭后保存，新增平台预计最多补采
+        <span class="tabular-nums">{{ cost.checks }}</span> 次检测，约
+        <span class="tabular-nums">{{ formatCredits(cost.credits) }}</span> 积分
       </p>
       <p v-else class="px-2 pt-1.5 text-xs text-muted-foreground">关闭后自动保存，按 Esc 取消</p>
     </PopoverContent>

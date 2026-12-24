@@ -1,7 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import {
   citationDomainsApi,
-  snapshotScope,
   type CitationMeta,
   type CitationSnapshot,
   type CitationUrlFilters,
@@ -111,7 +110,6 @@ export function useCitationUrls(deps: CitationUrlDependencies) {
         deps.siteId(),
         {
           snapshotToken: meta.snapshotToken,
-          collectionScope: snapshotScope(meta),
           ...filters,
           cursor,
           limit,

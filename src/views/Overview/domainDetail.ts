@@ -1,4 +1,3 @@
-import { snapshotScope } from '@/api/citationDomains'
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
 import type {
   CitationDomainEngine,
@@ -69,10 +68,9 @@ export function answerRecordsLink(
     query.from = period.from
     query.to = period.to
   }
-  const scope = snapshotScope(meta)
-  if (scope && meta) {
-    query.collectionScope = scope
-    if (engine && (meta.filters.engines.length !== 1 || meta.filters.engines[0] !== engine))
+  if (meta) {
+    const engines = meta.filters.engines
+    if (engine && !(engines.length === 1 && engines[0] === engine))
       query.parentSnapshotToken = meta.snapshotToken
     else query.snapshotToken = meta.snapshotToken
   }

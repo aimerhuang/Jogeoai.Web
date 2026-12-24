@@ -24,7 +24,6 @@ import {
   parseDays,
   STATUS_OPTIONS,
   validateMemberEmail,
-  type AppFilter,
   type ExpiryFilter,
   type TenantStatus,
 } from './logic'
@@ -96,11 +95,6 @@ const expiryModel = computed({
   get: () => filters.value.expiry ?? ALL,
   set: (value: string) =>
     page.update({ ...filters.value, expiry: value === ALL ? null : (value as ExpiryFilter) }),
-})
-const appModel = computed({
-  get: () => filters.value.app ?? ALL,
-  set: (value: string) =>
-    page.update({ ...filters.value, app: value === ALL ? null : (value as AppFilter) }),
 })
 
 // 即将到期的天数：失焦或回车时生效；不是 1–90 的整数时提示，不发请求。
@@ -238,14 +232,6 @@ function clearAll() {
         </label>
         <p v-if="daysError" class="text-xs text-rose-700" role="alert">{{ daysError }}</p>
       </div>
-      <Select v-model="appModel">
-        <SelectTrigger class="w-36" aria-label="App 渠道"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem :value="ALL">全部 App 渠道</SelectItem>
-          <SelectItem value="yes">已开放</SelectItem>
-          <SelectItem value="no">未开放</SelectItem>
-        </SelectContent>
-      </Select>
       <div class="space-y-1">
         <form class="flex items-center gap-2" novalidate @submit.prevent="applyMember">
           <div class="relative w-60">

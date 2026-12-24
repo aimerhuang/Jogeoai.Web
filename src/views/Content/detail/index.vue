@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { collectionScope } from '@/utils/collectionScope'
+import { withoutLegacyQuery } from '@/utils/legacyQuery'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -43,6 +43,11 @@ const scope = usePageScope()
 // 切换品牌后页面按 key 重建，但 URL 里的文章 ID 属于原品牌：直接回列表，不发请求。
 const switched = brandChangedSinceLastPage(scope.siteId)
 if (switched) void router.replace({ name: 'Content' })
+else {
+  // 旧链接里的采集渠道参数被忽略：首次进入时从地址栏移除。
+  const cleaned = withoutLegacyQuery(route.query)
+  if (cleaned) void router.replace({ query: cleaned })
+}
 
 // 只在本路由内跟随参数；离开时保留最后的 ID，避免卸载前清空页面。
 const articleId = ref('')
@@ -58,7 +63,6 @@ const state = useArticleDetail({
   siteId: scope.siteId,
   contextKey: scope.key,
   articleId: () => articleId.value,
-  collectionScope: () => collectionScope(route.query.collectionScope),
   role: () => user.currentTenant?.role,
   userId: () => user.userInfo?.userId,
   notify: {
@@ -373,7 +377,6 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             />
             <RecommendedChannels
               v-if="showChannels"
-              :collection-scope="collectionScope(route.query.collectionScope)"
               :site-id="scope.siteId"
               :context-key="scope.key"
             />

@@ -8,8 +8,9 @@
 //     同时带非空白 X-Tenant-Id 400 TENANT_HEADER_CONFLICT → 只读头不是恰好一个有效值 400 INVALID_ADMIN_VIEW_TENANT →
 //     表未迁移 503 → 租户不存在 404 TENANT_NOT_FOUND → 没有有效会话 403 ADMIN_VIEW_SESSION_REQUIRED →
 //     非 GET/HEAD/OPTIONS 403 ADMIN_VIEW_READ_ONLY → 不在放行清单 403 ADMIN_VIEW_NOT_AVAILABLE。未登录 401 由冒烟服务器先处理）
-//   - 放行清单：后端 [AdminViewReadable] 登记的 59 个 action（Trellis 12-12-admin-view-backend 波次 5，含 2026-12-12 补登记的
-//     analytics/prompt-matrix、2026-12-16 新增的回答长截图与监控轮次时刻），见 ADMIN_VIEW_ALLOWED_ROUTES。
+//   - 放行清单：后端 [AdminViewReadable] 登记的 58 个 action（Trellis 12-12-admin-view-backend 波次 5，含 2026-12-12 补登记的
+//     analytics/prompt-matrix、2026-12-16 新增的回答长截图与监控轮次时刻，
+//     不含已删除的 app-collection/status），见 ADMIN_VIEW_ALLOWED_ROUTES。
 //     两个视图会话接口带 [AdminViewSessionEndpoint]，只读头被忽略。
 // 数据为测试夹具，不连接业务库。租户与品牌取自 tests/admin-tenants-fixture.mjs，审计追加到 tests/subscription-fixture.mjs。
 //
@@ -58,7 +59,7 @@ const fail = (code) => ({
 const ok = (body) => ({ status: 200, body })
 
 /**
- * 放行清单：后端 59 个带 [AdminViewReadable] 的 GET（路径相对 /api/v1，{x} 为一个路径段）。
+ * 放行清单：后端 58 个带 [AdminViewReadable] 的 GET（路径相对 /api/v1，{x} 为一个路径段）。
  * 抄录自 Jogeoai.Api 的 Controller 源码（2026-12-12）；后端清单变化时同步这里和 tests/admin-view-fixture.test.ts。
  */
 export const ADMIN_VIEW_ALLOWED_ROUTES = Object.freeze([
@@ -125,9 +126,8 @@ export const ADMIN_VIEW_ALLOWED_ROUTES = Object.freeze([
   '/sites/{siteId}/visibility-runs',
   '/visibility-runs/{runId}/checks',
   '/visibility-checks/{checkId}',
-  // CollectionCoverageController、AppCollectionStatusController（各 1）
+  // CollectionCoverageController（1）
   '/sites/{siteId}/collection-coverage',
-  '/sites/{siteId}/app-collection/status',
   // AuthController（1）：只返回管理员自己的资料
   '/auth/me',
   // MonitoringRoundTimesController（1，迁移 087，2026-12-16 登记）：系统级轮次时刻，不读租户数据

@@ -26,9 +26,12 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   'credit.grant': '发放积分',
   'feature_flag.model_visibility.set': '模型显示开关',
   'feature_flag.collection_channel.set': '采集渠道开关',
-  // 只有实际发起、排入或重新下发补采时才记一条；after 只有计数（brandCount / apiStarted / appQueued / appRequeued / creditInsufficient / skipped），按通用字段对比展示。
+  // 国内平台的主备渠道与切换时刻（迁移 093）；before / after 为改动前后的设置，按通用字段对比展示。
+  'collection_route.set': '主备渠道修改',
+  'collection_route_settings.set': '切换时刻修改',
+  // 只有实际发起、排入或重新下发补采时才记一条；after 只有计数，历史记录按渠道分列（apiStarted / appQueued 等），按通用字段原样展示。
   'collection.model_backfill_today': '模型补采今日',
-  // 任务监控页「全局补采」（2026-12-17）：目标 feature_flag / all；after 只有计数（另含 leased）。
+  // 任务监控页「全局补采」（2026-12-17）：目标 feature_flag / all；after 只有计数。
   'collection.global_backfill_today': '全局补采',
   'citation_domain.approve': '通过来源域名',
   'citation_domain.reject': '驳回来源域名',

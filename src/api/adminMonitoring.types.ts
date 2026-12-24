@@ -1,4 +1,4 @@
-// 响应类型引用 OpenAPI 生成类型（2026-12-12 按本机 5260 重新生成，Schema<'AdminMonitoring…'>）。
+// 响应类型引用 OpenAPI 生成类型（Schema<'AdminMonitoring…'>）。
 // 来源：Jogeoai.Api 的 src/Jogeoai.Domain/AdminMonitoringModels.cs 与 AdminMonitoringController.cs。
 // 整数与比例在生成类型里是 number | string（int64 / double 可能以字符串返回）：页面一律经 count() 转成数字再用。
 // 查询参数在生成类型里只是 string / number | string；下面的查询类型与字面量联合是前端对后端取值的收窄，仍为手写。
@@ -11,6 +11,7 @@ export type MonitoringRatio = number | string
 
 export type MonitoringWindow = 'today' | '24h' | '7d'
 export type MonitoringPart = 'all' | 'live'
+/** 国外平台与历史官方接口为 api；国内平台为 app 或 web（含旧桌面网页采集）。 */
 export type MonitoringChannel = 'api' | 'app' | 'web'
 export type MonitoringRunState = 'active' | 'finished' | 'all'
 export type MonitoringRunStatus =
@@ -25,13 +26,14 @@ export type MonitoringSlotOutcome =
   | 'failed'
   | 'not_collected'
   | 'completed'
-/** 计划类型：web 为网页端计划（12-21-web-channel-monitoring）。 */
-export type MonitoringScheduleKind = 'daily' | 'app' | 'web' | 'custom'
+/** 计划类型：domestic 为国内平台计划；app、web 是它取代的两个计划，只出现在历史时隙里。 */
+export type MonitoringScheduleKind = 'daily' | 'domestic' | 'app' | 'web' | 'custom'
 /**
- * 计划变体（后端 AdminMonitoringScheduleRef.variant 是 string，这里是前端收窄）：night（凌晨计划）与 app_evening（App 晚间计划）
- * 随「每天只有一轮监控」退役，只出现在历史时隙里。
+ * 计划变体（后端 AdminMonitoringScheduleRef.variant 是 string，这里是前端收窄）：现役系统计划只有 main 与 domestic；
+ * night、app、app_evening、web 都已退役，只出现在历史时隙里。
  */
-export type MonitoringScheduleVariant = 'main' | 'night' | 'app' | 'app_evening' | 'web' | 'custom'
+export type MonitoringScheduleVariant =
+  'main' | 'domestic' | 'night' | 'app' | 'app_evening' | 'web' | 'custom'
 export type MonitoringFailureCategory = 'failed' | 'not_collected'
 
 /** 任务监控里的租户。status：active / frozen，历史数据可能出现其他值。 */
@@ -40,15 +42,21 @@ export type AdminMonitoringSiteRef = Schema<'AdminMonitoringSiteRef'>
 
 // ---------- 概览 ----------
 
-/** part=live 时 window 为 null。 */
-export type AdminMonitoringOverview = Schema<'AdminMonitoringOverview'>
+/** 一个平台及其各采集渠道的计数；只列出计数不全为 0 的渠道。 */
+export interface AdminMonitoringPlatformGroup<T> {
+  platformKey: string
+  channels: T[]
+}
+/** 实时部分的一个渠道行。 */
+export type AdminMonitoringLiveChannel = Schema<'AdminMonitoringLiveChannel'>
+/** 窗口部分的一个渠道行；collectorFailedTasks 只有 web 渠道有值，backupTasks 为备用补采的任务数。 */
+export type AdminMonitoringWindowChannel = Schema<'AdminMonitoringWindowChannel'>
 /** analyzingReputation：口碑表未迁移时为 0。 */
 export type AdminMonitoringLive = Schema<'AdminMonitoringLive'>
-export type AdminMonitoringLiveGroup = Schema<'AdminMonitoringLiveGroup'>
 /** successRate 分母为 0 时为 null；collectorFailedTasks 不计入失败与成功率。 */
 export type AdminMonitoringWindowSummary = Schema<'AdminMonitoringWindowSummary'>
-/** collectorFailedTasks 只有 web 渠道的分组有值，其余为 null。 */
-export type AdminMonitoringWindowGroup = Schema<'AdminMonitoringWindowGroup'>
+/** part=live 时 window 为 null。 */
+export type AdminMonitoringOverview = Schema<'AdminMonitoringOverview'>
 /** 没有错误码时 code 为 UNKNOWN。 */
 export type AdminMonitoringFailureReason = Schema<'AdminMonitoringFailureReason'>
 export interface AdminMonitoringOverviewQuery {
@@ -60,7 +68,9 @@ export interface AdminMonitoringOverviewQuery {
 // ---------- 轮次 ----------
 
 export type AdminMonitoringRunChecks = Schema<'AdminMonitoringRunChecks'>
-/** failureRate 只有已结束且检测总数大于 0 时有值。 */
+/**
+ * failureRate 只有已结束且检测总数大于 0 时有值；channels 为检测实际用到的渠道，backupTasks 为其中备用补采的任务数。
+ */
 export type AdminMonitoringRunItem = Schema<'AdminMonitoringRunItem'>
 export type AdminMonitoringRunPage = Schema<'AdminMonitoringRunPage'>
 /** 省略的条件不过滤；status 是重复键（request.ts 的 paramsSerializer 为 indexes: null）。 */
@@ -69,6 +79,11 @@ export interface AdminMonitoringRunsQuery {
   status?: MonitoringRunStatus[]
   tenantId?: string
   siteId?: string
+  /** 平台代码（engine）。 */
+  platform?: string
+  channel?: MonitoringChannel
+  /** 只看含备用补采任务的轮次。 */
+  backupOnly?: boolean
   provider?: string
   /** 0–1；与 state=active 同传 400 INVALID_QUERY。 */
   minFailureRate?: number

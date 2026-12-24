@@ -1,5 +1,4 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
-import { collectionApi } from '@/api/collection'
 import { promptsApi } from '@/api/prompts'
 import { subscriptionApi } from '@/api/subscription'
 import { usePlanLimit } from '@/composables/usePlanLimit'
@@ -9,15 +8,16 @@ import {
   METHOD_SOURCE,
   MONITORING_PROMPT_MAX,
   TAG_MAX,
+  blockerText,
   brandTerms,
   buildImportRows,
   contentKey,
+  creationScope,
   detectBranded,
   dominantLocale,
   existingKeySet,
   mergeSelected,
   quotaState,
-  scopeTargetsFrom,
   selectedIssues,
   selectedKey,
   type CreationMethod,
@@ -26,6 +26,8 @@ import {
   type SelectedPrompt,
 } from './logic'
 import type { CandidatePick, MonitoringEstimate, ScopeTarget } from './types'
+import { domesticPromptIssue } from '../domesticEligibility'
+import { loadScopeTargets } from '../scopeTargets'
 import type { InstantCollection } from '../logic'
 
 const ESTIMATE_DELAY = 300
@@ -43,7 +45,7 @@ export function usePromptCreation(options: {
   const selected = ref<SelectedPrompt[]>([])
   const tagIds = ref<string[]>([])
   const locale = ref('zh-CN')
-  const targetKeys = ref<string[]>([])
+  const platformKeys = ref<string[]>([])
   const targets = ref<ScopeTarget[]>([])
   const targetsError = ref('')
   const existingPrompts = ref<{ content: string; locale: string }[]>([])
@@ -65,6 +67,10 @@ export function usePromptCreation(options: {
   const siteId = computed(() => options.brand.value?.siteId ?? '')
   const terms = computed(() => brandTerms(options.brand.value))
   const existingKeys = computed(() => existingKeySet(existingPrompts.value))
+  /** 不采集国内平台的条数（本地规则）：随预估提交，国内平台按扣除后的条数计算。 */
+  const domesticIneligibleCount = computed(
+    () => selected.value.filter((item) => domesticPromptIssue(item.content)).length,
+  )
   const selectedKeys = computed(() => new Set(selected.value.map((item) => contentKey(item.content, locale.value))))
   const issues = computed(() => selectedIssues(selected.value, locale.value, existingKeys.value))
   const quota = computed(() =>
@@ -74,7 +80,7 @@ export function usePromptCreation(options: {
     const list: string[] = []
     if (!selected.value.length) list.push('请先添加至少一个监测问题')
     if (issues.value.size) list.push(`已选清单中有 ${issues.value.size} 条需要修改`)
-    if (!targetKeys.value.length) list.push('请至少选择一个 AI 平台')
+    if (!platformKeys.value.length) list.push('请至少选择一个 AI 平台')
     if (quota.value?.over) list.push(`超出套餐提问额度 ${quota.value.over} 条，请减少问题或升级套餐`)
     if (selected.value.length > MONITORING_PROMPT_MAX) list.push(`单次最多创建 ${MONITORING_PROMPT_MAX} 条`)
     if (tagIds.value.length > TAG_MAX) list.push(`标签最多 ${TAG_MAX} 个`)
@@ -100,11 +106,11 @@ export function usePromptCreation(options: {
     targetsError.value = ''
     locale.value = options.brand.value?.defaultLocale || 'zh-CN'
     try {
-      const [subscription, siteTargets, contents] = await Promise.all([
+      const [subscription, scopeTargets, contents] = await Promise.all([
         subscriptionApi.current().catch(() => null),
-        collectionApi.targets(site).catch((failure) => {
+        loadScopeTargets(site).catch((failure) => {
           targetsError.value = `读取 AI 平台失败：${errorMessage(failure)}`
-          return null
+          return []
         }),
         loadExistingPrompts(site),
       ])
@@ -118,8 +124,9 @@ export function usePromptCreation(options: {
         }
         availableCredits.value = toNumber(subscription.usage.availableCredits)
       }
-      targets.value = scopeTargetsFrom(siteTargets?.items ?? [])
-      targetKeys.value = targets.value.filter((t) => t.availability === 'available').map((t) => t.targetKey)
+      targets.value = scopeTargets
+      // 默认全选，含暂不可用的平台：取消其中几个时，其余平台恢复后仍会采集。
+      platformKeys.value = targets.value.map((target) => target.platformKey)
       existingPrompts.value = contents
       // 默认语言取品牌已有提问中最常用的语言（品牌默认语言可能与实际监测语言不同），没有提问时用品牌默认语言。
       locale.value = dominantLocale(contents, locale.value)
@@ -143,16 +150,16 @@ export function usePromptCreation(options: {
     return contents
   }
 
-  /** 平台在弹窗打开期间被停用（PROMPT_TARGET_INVALID）时只刷新平台列表，并去掉已不可用的选择。 */
+  /** 平台在弹窗打开期间被停用（PROMPT_TARGET_INVALID）时只刷新平台列表，并去掉已停用的选择。 */
   async function refreshTargets() {
     const site = siteId.value
     const version = loadVersion
     try {
-      const view = await collectionApi.targets(site)
+      const scopeTargets = await loadScopeTargets(site)
       if (version !== loadVersion || site !== siteId.value) return
-      targets.value = scopeTargetsFrom(view.items)
-      const usable = new Set(targets.value.filter((t) => t.availability === 'available').map((t) => t.targetKey))
-      targetKeys.value = targetKeys.value.filter((key) => usable.has(key))
+      targets.value = scopeTargets
+      const enabled = new Set(targets.value.map((target) => target.platformKey))
+      platformKeys.value = platformKeys.value.filter((key) => enabled.has(key))
     } catch (failure) {
       if (version === loadVersion) targetsError.value = `读取 AI 平台失败：${errorMessage(failure)}`
     }
@@ -165,7 +172,7 @@ export function usePromptCreation(options: {
     method.value = 'ai'
     selected.value = []
     tagIds.value = []
-    targetKeys.value = []
+    platformKeys.value = []
     estimate.value = null
     estimateError.value = ''
     submitError.value = ''
@@ -208,7 +215,7 @@ export function usePromptCreation(options: {
     estimateController?.abort()
     const site = siteId.value
     // 预估接口只接受 0–200 条；超出时由本地阻止原因说明，不发请求。
-    if (!options.open.value || !site || !targetKeys.value.length || selected.value.length > MONITORING_PROMPT_MAX) {
+    if (!options.open.value || !site || !platformKeys.value.length || selected.value.length > MONITORING_PROMPT_MAX) {
       estimate.value = null
       estimateLoading.value = false
       return
@@ -220,7 +227,11 @@ export function usePromptCreation(options: {
       try {
         estimate.value = await promptsApi.estimate(
           site,
-          { newPromptCount: selected.value.length, targetKeys: [...targetKeys.value] },
+          {
+            newPromptCount: selected.value.length,
+            platformKeys: creationScope(platformKeys.value, targets.value),
+            domesticIneligibleCount: domesticIneligibleCount.value,
+          },
           controller.signal,
         )
         estimateError.value = ''
@@ -233,13 +244,24 @@ export function usePromptCreation(options: {
       }
     }, ESTIMATE_DELAY)
   }
-  watch([() => selected.value.length, () => targetKeys.value.join('|'), options.open], scheduleEstimate)
+  watch(
+    [
+      () => selected.value.length,
+      domesticIneligibleCount,
+      () => platformKeys.value.join('|'),
+      // 可选平台增减会改变「是否全选」，即提交的范围。
+      () => targets.value.length,
+      options.open,
+    ],
+    scheduleEstimate,
+  )
 
   async function submit() {
     const site = siteId.value
     if (!site || !canSubmit.value) return
     const rows = buildImportRows(selected.value, { locale: locale.value, tagIds: tagIds.value, groups: options.groups.value })
-    const payload = JSON.stringify({ rows, targetKeys: targetKeys.value })
+    const scope = creationScope(platformKeys.value, targets.value)
+    const payload = JSON.stringify({ rows, platformKeys: scope })
     // 同一份清单的重试复用幂等键；清单或平台变化后换新键。
     if (payload !== idempotencyPayload) {
       idempotencyPayload = payload
@@ -248,13 +270,13 @@ export function usePromptCreation(options: {
     submitting.value = true
     submitError.value = ''
     try {
-      const result = await promptsApi.createBatch(site, { rows, idempotencyKey, targetKeys: [...targetKeys.value] })
+      const result = await promptsApi.createBatch(site, { rows, idempotencyKey, platformKeys: scope })
       options.onCreated(Number(result.createdCount), result.instantCollection ?? null)
       reset()
     } catch (failure) {
       if (planLimit.notify(failure)) submitError.value = planLimit.message(failure) ?? '超出套餐提问额度'
       else if (failure instanceof ApiError && failure.code === 'MONITORING_TOO_LARGE')
-        submitError.value = `${failure.message}（每个品牌最多监测 ${MONITORING_PROMPT_MAX} 个问题，每轮最多 1000 次检测）`
+        submitError.value = `${failure.message}（${blockerText('MONITORING_TOO_LARGE')}）`
       else if (failure instanceof ApiError && failure.code === 'PROMPT_TARGET_INVALID') {
         submitError.value = `${failure.message} 已刷新 AI 平台列表，请重新确认后再创建。`
         void refreshTargets()
@@ -286,11 +308,12 @@ export function usePromptCreation(options: {
     selected,
     tagIds,
     locale,
-    targetKeys,
+    platformKeys,
     targets,
     targetsError,
     existingKeys,
     selectedKeys,
+    domesticIneligibleCount,
     usage,
     availableCredits,
     quota,

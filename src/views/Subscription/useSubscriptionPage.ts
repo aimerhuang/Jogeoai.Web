@@ -13,7 +13,7 @@ export function useSubscriptionPage() {
   const router = useRouter()
   const scroller = ref<HTMLElement | null>(null)
   /**
-   * 采集目标目录中的引擎代码，用于套餐卡片的引擎图标（后台在全系统停用的模型不再显示）。
+   * 平台目录中的平台代码，用于套餐卡片的引擎图标（后台在全系统停用的模型不再显示）。
    * 未登录、尚未读取或读取失败时为 null，图标退回固定列表。
    */
   const catalogEngines = shallowRef<string[] | null>(null)
@@ -26,7 +26,7 @@ export function useSubscriptionPage() {
     const controller = (catalogController = new AbortController())
     try {
       const items = await collectionApi.catalog(controller.signal)
-      if (!controller.signal.aborted) catalogEngines.value = items.map((item) => item.engine)
+      if (!controller.signal.aborted) catalogEngines.value = items.map((item) => item.platformKey)
     } catch {
       // 目录读取失败不影响套餐页：保持 null，引擎图标用固定列表。
     }
@@ -36,7 +36,7 @@ export function useSubscriptionPage() {
     void store.refresh()
     void loadCatalogEngines()
   })
-  // 切换团队 / 会话时重新读取（目录随租户开放的渠道变化）。
+  // 切换团队 / 会话时重新读取（目录随团队套餐变化）。
   watch(() => user.contextKey, () => void loadCatalogEngines())
   onBeforeUnmount(() => catalogController?.abort())
 

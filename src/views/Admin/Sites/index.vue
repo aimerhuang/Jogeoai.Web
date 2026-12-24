@@ -78,7 +78,7 @@ const failureModel = computed({
         <h2 class="text-xl font-semibold tracking-tight">品牌目录</h2>
         <p class="mt-1 text-sm text-muted-foreground">
           按品牌创建时间倒序列出全部租户的品牌，只读；时间一律为北京时间。今日检测数按北京时间自然日统计。
-          后台不套用模型显示开关和渠道开关，存在被隐藏的模型时，这里的数字会比租户页面大。
+          后台不套用模型显示开关，存在被隐藏的模型时，这里的数字会比租户页面大。
         </p>
       </div>
       <Button

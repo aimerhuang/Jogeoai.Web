@@ -3,7 +3,6 @@ import { useDocumentVisibility } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import { analyticsApi, type PromptPerformanceParams } from '@/api/visibility'
 import { loadEngineOptions } from '@/composables/analyticsOptions'
-import { collectionApi } from '@/api/collection'
 import { promptGroupsApi, type PromptGroup, type PromptGroupCounts } from '@/api/promptGroups'
 import {
   promptsApi,
@@ -11,18 +10,15 @@ import {
   type PromptViewWithGroup,
   type PromptWriteInput,
 } from '@/api/prompts'
-import { promptMonitoringApi } from '@/api/prompt-monitoring'
+import { promptMonitoringApi, type PromptMonitoring } from '@/api/prompt-monitoring'
 import { tagsApi, type Tag } from '@/api/tags'
 import { usePlanLimit } from '@/composables/usePlanLimit'
 import { useResource } from '@/composables/useResource'
 import { useBrandStore } from '@/stores/brand'
 import { useUserStore } from '@/stores/user'
-import { resolveModelName } from '@/utils/modelName'
 import { isCollecting } from '@/utils/monitoring'
 import { errorMessage } from '@/utils/request'
-import type { Schema } from '@/types'
-import { scopeTargetsFrom } from './create/logic'
-import type { ScopeTarget } from './create/types'
+import { loadScopeTargets } from './scopeTargets'
 import {
   aggregateMention,
   buildPerformanceParams,
@@ -35,10 +31,12 @@ import {
   mentionDelta,
   mentionRate,
   mergePerformance,
+  monitoringStartNotice,
   sortByRate,
   UNGROUPED_KEY,
   type Aggregate,
   type Delta,
+  type Performance,
   type PerformanceMap,
   type InstantCollection,
   type PromptFilters,
@@ -55,15 +53,16 @@ function notifyInstant(view?: InstantCollection | null) {
   if (notice) toast[notice.kind](notice.text)
 }
 
-export interface EngineOption {
-  rowKey?: string
-  channel?: ScopeTarget['channel']
-  engine: string
-  label: string
+// 打开页面就会调用开启监控。积分不足的提示每个品牌只在本次会话里弹一次，余额一直不够时不会每次打开都弹。
+const creditNoticed = new Set<string>()
+/** 开启监控时积分不够全部提问：已开始多少、多少未采集；够用时由页面进度体现，不提示。 */
+function notifyStart(site: string, view?: InstantCollection | null) {
+  if (!view || Number(view.skippedForCredits) <= 0) return
+  if (view.status !== 'started' && creditNoticed.has(site)) return
+  creditNoticed.add(site)
+  notifyInstant(view)
 }
-export interface MonitoringTarget extends EngineOption {
-  targetKey: string
-}
+
 export interface GroupPrompts {
   items: PromptViewWithGroup[]
   nextCursor: string | null
@@ -84,7 +83,6 @@ export interface GroupRowModel {
   mention: Aggregate
   delta: Delta | null
 }
-type Performance = Schema<'PromptPerformanceView'>
 
 const emptyState = (): GroupPrompts => ({ items: [], nextCursor: null, loading: false, error: '' })
 
@@ -138,37 +136,12 @@ export function usePromptsPage() {
     () => tags.data.value?.find((item) => item.tagId === filters.value.tagId)?.name ?? '',
   )
 
-  // 可参与每日监测的已启用目标（带 targetKey），列表按每条提问的平台范围显示头像；
-  // scopeTargets 是行内选择模型弹层的选项（「模型 × 回答模式」单元格，与新增弹窗同一来源）。
-  const monitoringTargets = shallowRef<MonitoringTarget[]>([])
-  const scopeTargets = shallowRef<ScopeTarget[]>([])
-  const engines = useResource(contextKey, async (signal) => {
-    monitoringTargets.value = []
-    scopeTargets.value = []
-    const targets = await collectionApi.targets(siteId(), signal)
-    if (signal.aborted) return []
-    scopeTargets.value = scopeTargetsFrom(targets.items)
-    monitoringTargets.value = scopeTargets.value.map(
-      ({ targetKey, engine, displayName, rowKey, channel }) => ({
-        targetKey,
-        engine,
-        label: displayName,
-        rowKey,
-        channel,
-      }),
-    )
-    const seen = new Map<string, EngineOption>()
-    for (const item of targets.items)
-      if (item.enabled && !seen.has(item.engine))
-        seen.set(item.engine, {
-          engine: item.engine,
-          label: resolveModelName(item.engine, item.displayName),
-        })
-    return [...seen.values()]
-  })
+  // 品牌已启用的平台（每个平台一项）：列表按每条提问的平台范围显示头像，也是行内选择平台弹层的选项。
+  const platforms = useResource(contextKey, (signal) => loadScopeTargets(siteId(), signal))
+  const scopeTargets = computed(() => platforms.data.value ?? [])
 
   const reportEngines = useResource(
-    () => contextKey() ? `${contextKey()}:${filters.value.preset}` : '',
+    () => (contextKey() ? `${contextKey()}:${filters.value.preset}` : ''),
     async (signal) => {
       const window = buildPromptWindow(filters.value.preset, brand.currentBrand?.timeZone)
       return loadEngineOptions(siteId(), signal, window)
@@ -176,8 +149,10 @@ export function usePromptsPage() {
   )
 
   // 监控状态：有写权限时首次 POST（幂等启动），之后只 GET；没有写权限时从第一次起只 GET。
-  const monitoring = shallowRef<Schema<'PromptMonitoringView'>>()
+  const monitoring = shallowRef<PromptMonitoring>()
   const monitoringError = ref('')
+  /** 首次开启监控时已启用的平台都暂不可用：页面上的中性提示；其余情况为空。 */
+  const monitoringNotice = ref('')
   const readOnlyStart = () => initialMonitoringMethod(canWrite.value) === 'GET'
   let monitoringStarted = readOnlyStart()
   let monitoringGeneration = 0
@@ -190,11 +165,15 @@ export function usePromptsPage() {
         ? await promptMonitoringApi.get(site)
         : await promptMonitoringApi.start(site)
       if (id !== monitoringGeneration) return
+      notifyStart(site, next.instantCollection)
       monitoringStarted = true
       monitoring.value = next
       monitoringError.value = ''
+      monitoringNotice.value = ''
     } catch (failure) {
-      if (id === monitoringGeneration) monitoringError.value = errorMessage(failure)
+      if (id !== monitoringGeneration) return
+      monitoringError.value = errorMessage(failure)
+      monitoringNotice.value = monitoringStartNotice(failure)
     }
   }
   watch(
@@ -204,6 +183,7 @@ export function usePromptsPage() {
       monitoringStarted = readOnlyStart()
       monitoring.value = undefined
       monitoringError.value = ''
+      monitoringNotice.value = ''
       void refreshMonitoring()
     },
     { immediate: true, flush: 'sync' },
@@ -217,7 +197,11 @@ export function usePromptsPage() {
   let wasCollecting = false
   function schedulePoll() {
     clearTimeout(pollTimer)
-    if (pollDisposed || !isCollecting(monitoring.value?.run?.status) || visibility.value === 'hidden')
+    if (
+      pollDisposed ||
+      !isCollecting(monitoring.value?.run?.status) ||
+      visibility.value === 'hidden'
+    )
       return
     pollTimer = setTimeout(async () => {
       const before = monitoring.value
@@ -359,10 +343,7 @@ export function usePromptsPage() {
     contextKey()
       ? `${contextKey()}:${filters.value.preset}:${filters.value.engines.join(',')}:${tagName.value}:${reloadStamp.value}`
       : ''
-  async function fetchPerformance(
-    params: PromptPerformanceParams,
-    signal: AbortSignal,
-  ) {
+  async function fetchPerformance(params: PromptPerformanceParams, signal: AbortSignal) {
     const map: PerformanceMap = new Map()
     let cursor: string | undefined
     let snapshotToken: string | undefined
@@ -381,21 +362,28 @@ export function usePromptsPage() {
   }
   const performance = useResource(performanceKey, async (signal) => {
     const current = buildPromptWindow(filters.value.preset, brand.currentBrand?.timeZone)
-    const params = {
-      ...buildPerformanceParams(current, filters.value.engines, tagName.value),
-      collectionScope: 'all' as const,
-    }
+    const params = buildPerformanceParams(current, filters.value.engines, tagName.value)
     const now = await fetchPerformance(params, signal)
     const snapshotToken = now.snapshotToken
     try {
       if (!snapshotToken) throw new Error('当前报表未返回快照')
-      const before = await fetchPerformance({
-        collectionScope: params.collectionScope, parentSnapshotToken: snapshotToken,
-        compareWindow: 'previous', limit: params.limit, sort: params.sort,
-      }, signal)
+      const before = await fetchPerformance(
+        {
+          parentSnapshotToken: snapshotToken,
+          compareWindow: 'previous',
+          limit: params.limit,
+          sort: params.sort,
+        },
+        signal,
+      )
       return { current: now.map, snapshotToken, previous: before.map, previousError: '' }
     } catch (failure) {
-      return { current: now.map, snapshotToken, previous: null, previousError: errorMessage(failure) }
+      return {
+        current: now.map,
+        snapshotToken,
+        previous: null,
+        previousError: errorMessage(failure),
+      }
     }
   })
   const currentPerformance = computed<PerformanceMap>(
@@ -773,12 +761,12 @@ export function usePromptsPage() {
     enabledCount,
     totalCount,
     tags,
-    engines,
-    monitoringTargets,
+    platforms,
     reportEngines,
     scopeTargets,
     monitoring,
     monitoringError,
+    monitoringNotice,
     groups,
     groupCount,
     rows,

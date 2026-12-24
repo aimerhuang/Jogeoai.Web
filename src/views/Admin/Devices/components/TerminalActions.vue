@@ -24,8 +24,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useUserStore } from '@/stores/user'
 import { ApiError, errorMessage } from '@/utils/request'
+import { terminalTerms, type TerminalKind } from '../logic'
 
-const props = defineProps<{ terminal: Terminal }>()
+const props = defineProps<{ terminal: Terminal; kind: TerminalKind | null }>()
 const emit = defineEmits<{ changed: []; reauthorize: [] }>()
 const user = useUserStore()
 const name = computed(() => props.terminal.name || props.terminal.nodeId)
@@ -34,10 +35,11 @@ const action = ref<'disable' | 'revoke' | 'reauthorize' | null>(null)
 const value = ref('')
 const error = ref('')
 const busy = ref(false)
-const confirmations = {
+const device = computed(() => terminalTerms(props.kind).device)
+const confirmations = computed(() => ({
   disable: {
     title: '停用采集终端',
-    description: '停用后，这台电脑上的全部模拟器将停止领取任务。管理员可随时恢复。',
+    description: `停用后，这台电脑上的全部${device.value}将停止领取任务。管理员可随时恢复。`,
     button: '停用',
   },
   revoke: {
@@ -50,8 +52,8 @@ const confirmations = {
     description: '新授权码被使用后，旧凭证立即失效。生成新码也会撤销这台终端之前未使用的授权码。',
     button: '继续重新授权',
   },
-}
-const confirm = computed(() => action.value && confirmations[action.value])
+}))
+const confirm = computed(() => action.value && confirmations.value[action.value])
 watch(
   () => [user.contextKey, props.terminal.nodeId],
   () => {
@@ -102,7 +104,7 @@ async function save() {
     const next = Number(value.value)
     const min = Math.max(1, Number(node.devices ?? 0))
     if (!Number.isInteger(next) || next < min || next > 64) {
-      error.value = `模拟器配额须为 ${min}–64 之间的整数。`
+      error.value = `${device.value}配额须为 ${min}–64 之间的整数。`
       return
     }
     await write(() => collectorDevicesApi.setQuota(node.nodeId, next))
@@ -166,13 +168,13 @@ function applyAction() {
   >
     <DialogContent class="sm:max-w-md" :show-close-button="!busy">
       <DialogHeader
-        ><DialogTitle>{{ edit === 'name' ? '修改终端名称' : '调整模拟器配额' }}</DialogTitle
+        ><DialogTitle>{{ edit === 'name' ? '修改终端名称' : `调整${device}配额` }}</DialogTitle
         ><DialogDescription>{{ name }}</DialogDescription></DialogHeader
       >
       <form class="space-y-4" novalidate @submit.prevent="save">
         <div class="space-y-1.5">
           <Label :for="`edit-${terminal.nodeId}`">{{
-            edit === 'name' ? '终端名称' : '模拟器配额'
+            edit === 'name' ? '终端名称' : `${device}配额`
           }}</Label>
           <Input
             :id="`edit-${terminal.nodeId}`"
@@ -186,7 +188,8 @@ function applyAction() {
             @update:model-value="value = String($event)"
           />
           <p v-if="edit === 'quota'" class="text-xs text-muted-foreground">
-            当前已有 {{ Number(terminal.devices ?? 0) }} 台模拟器。请按实际台数设置，最多 64 台。
+            当前已登记 {{ Number(terminal.devices ?? 0) }} 个{{ device }}。请按实际数量设置，最多 64
+            个。
           </p>
           <p v-if="error" role="alert" class="text-xs text-destructive">{{ error }}</p>
         </div>

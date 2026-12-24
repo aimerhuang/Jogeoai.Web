@@ -87,7 +87,6 @@ function setup(options: { fetcher?: TaskStatusFetcher; context?: string } = {}) 
       siteId: () => 'site',
       scopeKey: () => scope.value,
       params: () => ({
-        collectionScope: 'all',
         engine: scope.value === 'all' ? undefined : [scope.value],
       }),
       onData: (counts) => seen.push(counts.completed),
@@ -354,7 +353,7 @@ describe('任务透视纯函数', () => {
     expect(formatClock(new Date(2026, 11, 7, 9, 5, 3).getTime())).toBe('09:05:03')
   })
 
-  it('请求参数与列表同一组来源筛选与窗口，不带列表专属条件与设备；固定按 all', () => {
+  it('请求参数与列表同一组来源筛选与窗口，不带列表专属条件与渠道', () => {
     const filters: AnswerFilters = {
       ...EMPTY_FILTERS,
       engines: ['doubao'],
@@ -362,8 +361,6 @@ describe('任务透视纯函数', () => {
       mention: 'mentioned',
       tags: ['tag-0'],
       promptIds: ['p1'],
-      provider: 'app_collector',
-      captureMode: 'app',
       snapshotToken: 'seed',
       sentiment: 'positive',
     }
@@ -377,26 +374,17 @@ describe('任务透视纯函数', () => {
       from: window.from,
       to: window.to,
       timeZone: 'Asia/Shanghai',
-      collectionScope: 'all',
       engine: ['doubao'],
-      provider: ['app_collector'],
-      captureMode: ['app'],
     })
-    // 旧深链的 device 与非 all 口径在解析时已丢弃，任务透视同样不带。
+    // 旧深链的渠道参数在解析时已丢弃，任务透视同样不带。
     const legacy = filtersFromQuery({ device: 'android', collectionScope: 'web', engine: 'doubao' }).filters
     expect(buildTaskStatusParams(legacy, window)).toEqual({
       from: window.from,
       to: window.to,
       timeZone: 'Asia/Shanghai',
-      collectionScope: 'all',
       engine: ['doubao'],
     })
     expect(taskStatusScopeKey(legacy)).toBe(taskStatusScopeKey({ ...EMPTY_FILTERS, engines: ['doubao'] }))
-    expect(
-      buildTaskStatusParams({ ...EMPTY_FILTERS, collectionScope: 'all' }, window),
-    ).toMatchObject({
-      collectionScope: 'all',
-    })
     expect(
       buildTaskStatusParams({ ...EMPTY_FILTERS, windowStart: 'a', windowEnd: 'b' }, window),
     ).toMatchObject({
@@ -412,19 +400,19 @@ describe('任务透视纯函数', () => {
     )
   })
 
-  it('接口层只发送白名单参数并默认全渠道', () => {
+  it('接口层只发送白名单参数', () => {
     const params = taskStatusParams({
       engine: ['doubao'],
-      provider: [],
+      provider: ['app_collector'],
+      collectionScope: 'all',
       from: 'a',
       snapshotToken: 'x',
       search: 'y',
       cursor: 'z',
       tag: ['t'],
     } as never)
-    expect(params).toEqual({ engine: ['doubao'], from: 'a', collectionScope: 'all' })
-    expect(taskStatusParams({ collectionScope: 'all' })).toEqual({ collectionScope: 'all' })
-    expect(taskStatusParams({ device: 'android' } as never)).toEqual({ collectionScope: 'all' })
+    expect(params).toEqual({ engine: ['doubao'], from: 'a' })
+    expect(taskStatusParams({ engine: [], device: 'android' } as never)).toEqual({})
   })
 })
 
@@ -469,7 +457,7 @@ describe('列表的新回答基线与 reloadFresh', () => {
     expect(newAnswerCount(12, list.completedBaseline.value)).toBe(0)
     await vi.waitFor(() => expect(list.freshLoads.value).toBe(3))
     const params = mocks.records.mock.calls[2]![1]
-    expect(params).toMatchObject({ engine: ['doubao'], collectionScope: 'all' })
+    expect(params).toMatchObject({ engine: ['doubao'] })
     expect(params).not.toHaveProperty('snapshotToken')
     expect(params).not.toHaveProperty('cursor')
     expect(list.filters.value.engines).toEqual(['doubao'])
@@ -489,14 +477,10 @@ describe('任务透视夹具与视图', () => {
 
   it('实时数随模型变化、已完成随日期变化，含活跃与失败场景；列表专属参数 400', () => {
     type Body = View & { error?: { code: string } }
-    const all7 = answerTaskStatus<Body>(query({ collectionScope: 'all', ...range(7) })).body
-    const all30 = answerTaskStatus<Body>(query({ collectionScope: 'all', ...range(30) })).body
-    const doubao7 = answerTaskStatus<Body>(
-      query({ collectionScope: 'all', engine: 'doubao', ...range(7) }),
-    ).body
-    const idle = answerTaskStatus<Body>(
-      query({ collectionScope: 'all', engine: 'tencent_yuanbao', ...range(7) }),
-    ).body
+    const all7 = answerTaskStatus<Body>(query(range(7))).body
+    const all30 = answerTaskStatus<Body>(query(range(30))).body
+    const doubao7 = answerTaskStatus<Body>(query({ engine: 'doubao', ...range(7) })).body
+    const idle = answerTaskStatus<Body>(query({ engine: 'tencent_yuanbao', ...range(7) })).body
     expect(all7.active).toBe(true)
     expect(all7.live).toEqual(all30.live)
     expect(Number(all30.window.completed)).toBeGreaterThan(Number(all7.window.completed))
@@ -504,6 +488,10 @@ describe('任务透视夹具与视图', () => {
     expect(idle.active).toBe(false)
     expect(Number(all30.window.failed)).toBeGreaterThan(0)
     expect(Number(idle.window.failed) + Number(idle.window.notCollected)).toBe(0)
+    // 旧链接的渠道参数忽略，不影响计数。
+    expect(
+      answerTaskStatus<Body>(query({ provider: 'app_collector', ...range(7) })).body.live,
+    ).toEqual(all7.live)
     const rejected = answerTaskStatus<Body>(query({ search: 'x' }))
     expect(rejected.status).toBe(400)
     expect(rejected.body.error?.code).toBe('INVALID_FILTER')
@@ -526,9 +514,9 @@ describe('任务透视夹具与视图', () => {
       'aria-label="刷新"',
       '今日任务采集已完成',
       '积分不足，影响数据采集',
-      '今日对话任务因积分不足未启动。补充积分后，请点击右侧刷新按钮重新检查状态。',
+      '今日有对话任务因积分不足未启动。补充积分后，请点击右侧刷新按钮重新检查状态。',
       '监控未开启',
-      '暂无可采集的模型',
+      '暂无可采集的平台',
       '项未采到',
       '等待下一轮采集',
     ])

@@ -1,6 +1,5 @@
 import { modelGroupOf, type ModelGroup } from '@/utils/modelGroup'
 import type { PeriodMetric, TeamBrandRow, TeamSummaryParams } from '@/api/team'
-import type { Schema } from '@/types'
 import { resolveModelName } from '@/utils/modelName'
 import { ApiError } from '@/utils/request'
 import { kpiDelta, toNumber, type Delta } from '@/views/Overview/logic'
@@ -139,7 +138,7 @@ export function normalizePageSize(value: unknown): PageSize {
     : DEFAULT_PAGE_SIZE
 }
 
-/** 汇总一律按全渠道口径，旧链接里的 collectionScope、device 被忽略并从地址栏移除。 */
+/** 汇总一律按平台合并，旧链接里的采集渠道参数被忽略并从地址栏移除。 */
 export interface OverviewState {
   range: Range
   /** '' 为全部模型，否则为模型代码（engine）；同一模型的各接入方合并统计。 */
@@ -184,7 +183,7 @@ export function stateToQuery(state: OverviewState): Record<string, string> {
   return query
 }
 
-/** 组装 `GET /team/summary` 参数：按全渠道口径，只带 engine（不带 provider）；模型与品牌为空时不发送对应键。 */
+/** 组装 `GET /team/summary` 参数：模型与品牌为空时不发送对应键。 */
 export function summaryParams(
   state: Pick<OverviewState, 'range' | 'engine' | 'siteId'>,
   now = new Date(),
@@ -195,7 +194,6 @@ export function summaryParams(
     from: dates.from,
     to: dates.to,
     timeZone: dates.timeZone,
-    collectionScope: 'all',
   }
   if (state.engine) params.engine = state.engine
   if (state.siteId) params.siteId = state.siteId
@@ -208,19 +206,19 @@ export interface EngineOption {
   group: ModelGroup
 }
 /**
- * 采集目录与汇总里出现的平台 → 模型下拉项：按模型（engine）合并，同一模型的不同接入方只出现一次；
- * 标签与概览页一致（resolveModelName 修复目录显示名），分组由 modelGroupOf 判定。
+ * 平台目录与汇总里出现的平台 → 模型下拉项：同一平台只出现一次；标签与概览页一致（resolveModelName），
+ * 分组取目录的 group，汇总里的历史平台没有分组时按名单判定。
  */
 export function engineOptions(
-  catalog: readonly Pick<Schema<'CollectionTargetView'>, 'engine' | 'provider' | 'displayName'>[],
+  platforms: readonly { platformKey: string; displayName: string; group?: ModelGroup }[],
 ): EngineOption[] {
   const seen = new Map<string, EngineOption>()
-  for (const item of catalog)
-    if (!seen.has(item.engine))
-      seen.set(item.engine, {
-        value: item.engine,
-        label: resolveModelName(item.engine, item.displayName),
-        group: modelGroupOf(item.engine, item.provider),
+  for (const item of platforms)
+    if (!seen.has(item.platformKey))
+      seen.set(item.platformKey, {
+        value: item.platformKey,
+        label: resolveModelName(item.platformKey, item.displayName),
+        group: item.group ?? modelGroupOf(item.platformKey),
       })
   return [...seen.values()]
 }

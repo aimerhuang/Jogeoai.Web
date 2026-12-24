@@ -30,7 +30,7 @@
 // 用搜索或成员邮箱 wangfang@example.com 找：
 //   Jogeo Web Verification (system)   系统租户（e01a0710-…-71）：没有成员和订阅，1 个主域名为空的品牌；写操作 409 TENANT_PROTECTED
 //   Jogeo Free Check (system)         系统租户（e01a0590-…-59）：首页免费体检的内部租户，没有成员、订阅和品牌
-//   优联（tenant-a）                   会话团队，基础版 4 / 10 人，App 渠道已开放。qa@example.test 是唯一所有者（降级 / 停用 →
+//   优联（tenant-a）                   会话团队，基础版 4 / 10 人。qa@example.test 是唯一所有者（降级 / 停用 →
 //                                     LAST_TENANT_OWNER）；api-bot@example.com、ops-admin@example.test 只属于这一个团队（停用 →
 //                                     LAST_ACTIVE_MEMBERSHIP）；wangfang@example.com 可以停用（吊销 2 个 MCP 令牌）
 //   北辰传媒（已冻结）                  已冻结，带冻结时间、原因和操作人；品牌目录里它的品牌带「已冻结」
@@ -303,7 +303,6 @@ function addTenant(now, spec) {
       member(userId, role, status, createdAt + (joinedAfter ?? 0), mcpTokens ?? 0),
     ),
     checksLast7Days: spec.checks ?? 0,
-    appChannelOpen: spec.app ?? false,
     missing024: spec.missing024 ?? false,
   }
   tenants.set(tenant.tenantId, tenant)
@@ -441,7 +440,6 @@ function seedScenarioTenants(now) {
       event(now, 'registration', 70 * DAY + HOUR, { to: 'free_trial', granted: 500 }),
     ],
     checks: 318,
-    app: true,
   })
   addTenant(now, {
     tenantId: tenantGuid(11),
@@ -479,7 +477,6 @@ function seedScenarioTenants(now) {
       [memberAccount(5), 'member', 'active', 5 * DAY],
     ],
     checks: 212,
-    app: true,
   })
   addTenant(now, {
     tenantId: tenantGuid(12),
@@ -570,7 +567,6 @@ function seedScenarioTenants(now) {
       [memberAccount(37), 'member', 'active', 4 * DAY, 1],
     ],
     checks: 402,
-    app: true,
   })
   addTenant(now, {
     tenantId: tenantGuid(16),
@@ -917,7 +913,7 @@ function seedScenarioBrands(now) {
 }
 
 /**
- * 50 个填充团队（创建时间早于上面的团队）：套餐与 App 渠道按下标轮换；每 4 个里 1 + 1 + 2 + 0 个品牌，
+ * 50 个填充团队（创建时间早于上面的团队）：套餐按下标轮换；每 4 个里 1 + 1 + 2 + 0 个品牌，
  * 品牌上限为 1 的套餐（免费体验版、入门版）最多 1 个，免得凭空出现超限。
  */
 function seedFillers(now) {
@@ -1026,7 +1022,6 @@ function seedFillers(now) {
       events,
       members,
       checks,
-      app: index % 6 === 0,
     })
   })
 }
@@ -1132,7 +1127,6 @@ function tenantRow(tenant, now, expiringDays, directory) {
     reservedCredits: tenant.credits.reserved,
     ...usage(tenant, current?.limits),
     checksLast7Days: tenant.checksLast7Days,
-    appChannelOpen: tenant.appChannelOpen,
   }
 }
 
@@ -1261,7 +1255,6 @@ function detailView(tenant, now) {
     },
     features: {
       planFeatures: subscription?.subscription.plan.features ?? null,
-      appChannelOpen: tenant.appChannelOpen,
       isFreeCheckTenant: tenant.tenantId === FREE_CHECK_TENANT,
       activeMcpTokenCount: tenant.members.reduce((sum, item) => sum + item.mcpTokens, 0),
     },
@@ -1316,7 +1309,7 @@ function cursorOf(q) {
   return cursor ? { cursor } : { response: fail(400, 'INVALID_CURSOR', '列表游标无效。') }
 }
 /** 框架绑定：整数与布尔参数格式不对是默认 400。返回错误响应或 null。 */
-function bindingError(q, integers, booleans) {
+function bindingError(q, integers, booleans = []) {
   for (const name of integers)
     if (present(q.get(name)) && Number.isNaN(integerParam(q.get(name))))
       return badRequest(`The value '${q.get(name)}' is not valid for ${name}.`)
@@ -1336,7 +1329,7 @@ function listTenants(url) {
     tenantId = idParam(q.get('tenantId').trim(), SELF_TENANT)
     if (!tenantId) return badRequest(`The value '${q.get('tenantId')}' is not valid for tenantId.`)
   }
-  const binding = bindingError(q, ['limit', 'expiringWithinDays'], ['appChannelOpen'])
+  const binding = bindingError(q, ['limit', 'expiringWithinDays'])
   if (binding) return binding
   // 2. 不读库的校验，先后与 AdminTenantStore.ListAsync 相同。
   const paging = pagingOf(q)
@@ -1367,7 +1360,6 @@ function listTenants(url) {
   if (paged.response) return paged.response
   // 3. 读库之后才知道的：套餐是否存在。
   if (planCode !== null && !planByCode(planCode)) return invalidQuery('planCode 不存在。')
-  const wantOpen = booleanParam(q, 'appChannelOpen')
   const now = Date.now()
   const directory = accounts()
   const emailOf = (userId) => directory.get(userId)?.email
@@ -1387,7 +1379,7 @@ function listTenants(url) {
         return false
       if (expiry && (!subscription || expiryState(subscription, now, expiringDays) !== expiry))
         return false
-      return wantOpen === null || tenant.appChannelOpen === wantOpen
+      return true
     })
     .sort(newestFirst((tenant) => tenant.tenantId))
   const page = rows.slice(0, paging.limit)

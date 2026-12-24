@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check } from 'lucide-vue-next'
 import { useMonitoringRoundTimes } from '@/composables/useMonitoringRoundTimes'
-import { frequencyScopeNote, scheduleNote } from '../../monitoringCards'
+import { FREQUENCY_SCOPE_NOTE, scheduleNote } from '../../monitoringCards'
 import {
   FREQUENCY_OPTIONS,
   formatRuns,
@@ -10,8 +10,8 @@ import {
 } from '../../monitoringMatrix'
 
 /**
- * 「② 监测设置」：三档通用频率（1天1次 / 3天1次 / 1周1次，radiogroup，方向键 / Home / End 切换），作用于全部已选单元格（官方接口、国外大模型、国内手机 App 与网页端）；
- * 下方写明执行时间与时区（每天只有一轮，各渠道同一时刻）。已保存配置频率不一致时显示提示（mixedNote），选择任一档即统一。
+ * 「② 监测设置」：三档通用频率（1天1次 / 3天1次 / 1周1次，radiogroup，方向键 / Home / End 切换），作用于全部已选平台；
+ * 下方写明执行时间与时区（每天只有一轮）。已保存配置频率不一致时显示提示（mixedNote），选择任一档即统一。
  */
 const props = defineProps<{
   /** 设置区当前频率。 */
@@ -19,10 +19,6 @@ const props = defineProps<{
   readonly: boolean
   /** 时区说明：品牌时区或「按各品牌自己的时区」。 */
   zone: string
-  /** 当前对象有手机 App 行（频率说明注明「含国内手机 App」）。 */
-  hasApp: boolean
-  /** 当前对象有网页端行（频率说明注明「含国内网页端」）。 */
-  hasWeb?: boolean
   /** 频率不一致提示；为空不显示。 */
   mixedNote: string
 }>()
@@ -121,7 +117,7 @@ function onKeydown(event: KeyboardEvent) {
 
     <div class="space-y-1 text-xs text-muted-foreground">
       <p>{{ scheduleNote(roundTimes, frequency, zone) }}</p>
-      <p>{{ frequencyScopeNote(hasApp, hasWeb ?? false) }}</p>
+      <p>{{ FREQUENCY_SCOPE_NOTE }}</p>
     </div>
   </section>
 </template>

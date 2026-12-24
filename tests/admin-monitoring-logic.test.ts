@@ -1,21 +1,26 @@
+import { createSSRApp, h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/utils/request'
 import type {
-  AdminMonitoringLiveGroup,
-  AdminMonitoringWindowGroup,
-  AppCapacityQueue,
+  AdminMonitoringLiveChannel,
+  AdminMonitoringOverview,
+  AdminMonitoringPlatformGroup,
+  AdminMonitoringRunPage,
+  AdminMonitoringWindowChannel,
+  CollectionCapacity,
 } from '@/api/adminMonitoring'
+import PlatformGroupTable from '@/views/Admin/Monitoring/components/PlatformGroupTable.vue'
 import {
   beijingDate,
   buildOverdueQuery,
   buildRunsQuery,
   buildSlotsQuery,
   capacityRows,
-  channelLabel,
+  CHANNEL_OPTIONS,
   dateOptions,
   EMPTY_RUN_FILTERS,
   EMPTY_SLOT_FILTERS,
-  foldByChannel,
   formatAge,
   formatDuration,
   formatRate,
@@ -26,14 +31,16 @@ import {
   kindLabel,
   KINDS,
   liveDelay,
-  mergeGroups,
+  mergePlatforms,
   monitoringErrorMessage,
   outcomeInfo,
   OUTCOME_VALUES,
+  platformOptions,
   poolCounts,
   poolStatus,
   PROVIDER_OPTIONS,
   providerLabel,
+  reasonLabel,
   reasonOptions,
   reasonText,
   runFiltersFromQuery,
@@ -57,29 +64,34 @@ const TENANT = '7b000000-0000-4000-8000-000000000002'
 const SITE = '7b000000-0000-4000-8000-0000000000a1'
 const NOW = Date.parse('2026-12-12T04:00:00Z') // 北京时间 12:00
 
-const liveGroup = (overrides: Partial<AdminMonitoringLiveGroup>): AdminMonitoringLiveGroup => ({
-  provider: 'cloro',
-  engine: 'chatgpt',
-  engineName: 'ChatGPT',
-  channel: 'api',
-  queued: 0,
-  running: 0,
-  oldestQueuedAt: null,
-  ...overrides,
+const live = (
+  platformKey: string,
+  ...channels: Partial<AdminMonitoringLiveChannel>[]
+): AdminMonitoringPlatformGroup<AdminMonitoringLiveChannel> => ({
+  platformKey,
+  channels: channels.map((row) => ({
+    channel: 'app',
+    queued: 0,
+    running: 0,
+    oldestQueuedAt: null,
+    ...row,
+  })),
 })
-const windowGroup = (
-  overrides: Partial<AdminMonitoringWindowGroup>,
-): AdminMonitoringWindowGroup => ({
-  provider: 'cloro',
-  engine: 'chatgpt',
-  engineName: 'ChatGPT',
-  channel: 'api',
-  completed: 0,
-  failed: 0,
-  notCollected: 0,
-  successRate: null,
-  collectorFailedTasks: null,
-  ...overrides,
+const ended = (
+  platformKey: string,
+  ...channels: Partial<AdminMonitoringWindowChannel>[]
+): AdminMonitoringPlatformGroup<AdminMonitoringWindowChannel> => ({
+  platformKey,
+  channels: channels.map((row) => ({
+    channel: 'app',
+    completed: 0,
+    failed: 0,
+    notCollected: 0,
+    successRate: null,
+    collectorFailedTasks: null,
+    backupTasks: 0,
+    ...row,
+  })),
 })
 const runs = (overrides: Partial<RunFilters> = {}): RunFilters => ({
   ...EMPTY_RUN_FILTERS,
@@ -139,9 +151,14 @@ describe('文案', () => {
     expect(outcomeInfo('mystery')).toEqual({ label: 'mystery', tone: 'neutral' })
     expect(runStatus('partial_failed').label).toBe('部分失败')
     expect(runStatus('weird').label).toBe('weird')
-    // 渠道 web 是网页端采集与旧桌面网页采集共用的值，统称「网页」；Provider 再区分两者。
-    expect(channelLabel('web')).toBe('网页')
-    expect(channelLabel('other')).toBe('other')
+    expect(CHANNEL_OPTIONS).toEqual([
+      { value: 'app', label: 'App' },
+      { value: 'web', label: '网页端' },
+      { value: 'api', label: 'API' },
+    ])
+    // 轮次的目标只到平台：能显示，但不是 Provider 筛选项。
+    expect(providerLabel('domestic_platform')).toBe('国内平台')
+    expect(PROVIDER_OPTIONS.map((option) => option.value)).not.toContain('domestic_platform')
     expect(providerLabel('app_collector')).toBe('App 采集')
     expect(providerLabel('web_collector')).toBe('网页端采集')
     expect(providerLabel('domestic_collector')).toBe('桌面网页采集')
@@ -156,115 +173,122 @@ describe('文案', () => {
   it('原因码：已知码「说明（码）」，未知码原样显示；异常租户的 topReason 可能是执行结果名', () => {
     expect(reasonText('CREDIT_INSUFFICIENT')).toBe('积分不足（CREDIT_INSUFFICIENT）')
     expect(reasonText('SOMETHING_NEW')).toBe('SOMETHING_NEW')
+    expect(reasonLabel('APP_NOT_COLLECTED_CITATIONS')).toBe('未获取到足够的引用来源')
+    expect(reasonLabel('CREDIT_PARTIAL')).toBe('部分提问因积分不足未采集')
+    expect(reasonLabel('PLAN_RETIRED')).toBe('计划已退役')
+    // 国内平台计划同时覆盖 App 与网页端。
+    expect(reasonLabel('APP_SELECTION_TRIMMED')).toBe('部分提问或平台未纳入')
     expect(topReasonText('partial_failed')).toBe('部分失败')
     expect(topReasonText('TENANT_FROZEN')).toBe('团队已冻结（TENANT_FROZEN）')
   })
 })
 
-describe('分组合并与按渠道折叠', () => {
-  it('实时与窗口按 (provider, engine) 合并；只在一边出现的组另一边记 0；同一引擎不同 Provider 是两组', () => {
-    const merged = mergeGroups(
+describe('按平台、再按渠道合并', () => {
+  it('实时与窗口按平台和渠道合并，只在一边出现的渠道另一边记 0；平台行是各渠道合计，成功率由合计重算', () => {
+    const rows = mergePlatforms(
       [
-        liveGroup({ queued: 2, running: 1, oldestQueuedAt: '2026-12-12T03:00:00Z' }),
-        liveGroup({
-          provider: 'app_collector',
-          engine: 'doubao',
-          engineName: '豆包',
-          channel: 'app',
-          queued: '7',
-        }),
+        live(
+          'doubao',
+          { queued: '7', running: 1, oldestQueuedAt: '2026-12-12T03:00:00Z' },
+          { channel: 'web', queued: 2, oldestQueuedAt: '2026-12-12T01:00:00Z' },
+        ),
       ],
       [
-        windowGroup({ completed: 9, failed: 1, notCollected: 0, successRate: 0.9 }),
-        windowGroup({ provider: 'doubao_api', engine: 'doubao', engineName: '豆包', completed: 5 }),
+        ended(
+          'doubao',
+          // 渠道成功率分别为 100% 与 25%，合计为 2 ÷ 5，不是平均值。
+          { completed: 1, successRate: 1 },
+          { channel: 'api', completed: 1, failed: 1, notCollected: '2', successRate: 0.25 },
+        ),
       ],
     )
-    expect(merged.map((row) => `${row.channel}:${row.provider}:${row.engine}`)).toEqual([
-      'api:cloro:chatgpt',
-      'api:doubao_api:doubao',
-      'app:app_collector:doubao',
-    ])
-    expect(merged[0]).toMatchObject({
-      queued: 2,
+    expect(rows).toHaveLength(1)
+    const [doubao] = rows
+    expect(doubao).toMatchObject({
+      platformKey: 'doubao',
+      name: '豆包',
+      queued: 9,
       running: 1,
-      completed: 9,
+      oldestQueuedAt: '2026-12-12T01:00:00Z',
+      completed: 2,
       failed: 1,
-      successRate: 0.9,
+      notCollected: 2,
+      collectorFailedTasks: null,
     })
-    expect(merged[1]).toMatchObject({ queued: 0, running: 0, completed: 5, successRate: 1 })
-    expect(merged[2]).toMatchObject({ queued: 7, completed: 0, successRate: null })
+    expect(doubao!.successRate).toBeCloseTo(0.4)
+    expect(doubao!.channels.map((row) => row.channel)).toEqual(['app', 'web', 'api'])
+    expect(doubao!.channels[1]).toMatchObject({ queued: 2, completed: 0, successRate: null })
+    expect(doubao!.channels[2]).toMatchObject({ queued: 0, successRate: 0.25 })
   })
 
-  it('折叠固定三行 API、App、网页：合计求和、成功率由合计重新算（不是平均）、最早排队取最小', () => {
-    const rows = foldByChannel(
-      mergeGroups(
-        [
-          liveGroup({ queued: 1, oldestQueuedAt: '2026-12-12T03:00:00Z' }),
-          liveGroup({
-            provider: 'doubao_api',
-            engine: 'doubao',
-            queued: 1,
-            oldestQueuedAt: '2026-12-12T01:00:00Z',
-          }),
-        ],
-        [
-          windowGroup({ completed: 1, failed: 0 }), // 组成功率 100%
-          windowGroup({ provider: 'doubao_api', engine: 'doubao', completed: 1, failed: 3 }), // 组成功率 25%
-        ],
+  it('备用补采数按渠道显示并计入平台合计', () => {
+    const [qwen] = mergePlatforms(null, [
+      ended(
+        'qwen',
+        { channel: 'web', completed: 20 },
+        { channel: 'app', completed: 3, backupTasks: '16' },
       ),
-    )
-    expect(rows.map((row) => row.channel)).toEqual(['api', 'app', 'web'])
-    const api = rows[0]!
-    expect(api).toMatchObject({ queued: 2, completed: 2, failed: 3, notCollected: 0 })
-    expect(api.successRate).toBeCloseTo(0.4) // 2 ÷ 5，不是 (1 + 0.25) ÷ 2
-    expect(api.oldestQueuedAt).toBe('2026-12-12T01:00:00Z')
-    expect(api.collectorFailedTasks).toBeNull()
-    expect(rows[1]).toMatchObject({ queued: 0, completed: 0, successRate: null, groups: [] })
-    expect(rows[2]).toMatchObject({ successRate: null, collectorFailedTasks: 0, groups: [] })
-  })
-
-  it('网页渠道：桌面网页的失败采集任务单列求和，不进成功率；网页端采集与桌面网页同在 web 行', () => {
-    const rows = foldByChannel(
-      mergeGroups(
-        [],
-        [
-          windowGroup({
-            provider: 'domestic_collector',
-            engine: 'doubao',
-            channel: 'web',
-            collectorFailedTasks: 3,
-          }),
-          windowGroup({
-            provider: 'domestic_collector',
-            engine: 'kimi',
-            channel: 'web',
-            completed: 2,
-            collectorFailedTasks: '1',
-          }),
-          // 网页端采集的终态失败计入未采集，没有失败的采集任务。
-          windowGroup({
-            provider: 'web_collector',
-            engine: 'ernie',
-            channel: 'web',
-            completed: 2,
-            notCollected: 2,
-          }),
-        ],
-      ),
-    )
-    const web = rows[2]!
-    expect(web.collectorFailedTasks).toBe(4)
-    expect(web.successRate).toBeCloseTo(4 / 6)
-    expect(web.groups.map((group) => group.provider)).toContain('web_collector')
-    expect(web.groups[0]).toMatchObject({ collectorFailedTasks: 3, successRate: null })
-  })
-
-  it('不认识的渠道追加在三行之后；两边都没有数据时三行全为 0', () => {
-    expect(foldByChannel(mergeGroups(null, null)).map((row) => row.groups.length)).toEqual([
-      0, 0, 0,
     ])
-    const rows = foldByChannel(mergeGroups([liveGroup({ channel: 'future', queued: 1 })], []))
-    expect(rows.map((row) => row.channel)).toEqual(['api', 'app', 'web', 'future'])
+    expect(qwen!.backupTasks).toBe(16)
+    expect(qwen!.channels.map((row) => [row.channel, row.backupTasks])).toEqual([
+      ['app', 16],
+      ['web', 0],
+    ])
+  })
+
+  it('平台按模型目录排列、国内在前，目录外的历史平台排在末尾；两边都没有数据时为空', () => {
+    const rows = mergePlatforms(
+      [live('old_engine', { queued: 1 }), live('chatgpt', { channel: 'api', queued: 1 })],
+      [ended('ernie', { channel: 'web', completed: 1 }), ended('doubao', { completed: 1 })],
+    )
+    expect(rows.map((row) => row.platformKey)).toEqual(['doubao', 'ernie', 'chatgpt', 'old_engine'])
+    expect(rows.at(-1)!.name).toBe('old_engine')
+    expect(mergePlatforms(null, undefined)).toEqual([])
+  })
+
+  it('历史桌面网页的失败采集任务单独求和，不进成功率', () => {
+    const [kimi] = mergePlatforms(null, [
+      ended(
+        'kimi',
+        { channel: 'web', completed: 2, collectorFailedTasks: '4' },
+        { channel: 'app', notCollected: 2 },
+      ),
+    ])
+    expect(kimi).toMatchObject({ collectorFailedTasks: 4, successRate: 0.5 })
+    expect(kimi!.channels[0]!.collectorFailedTasks).toBeNull()
+  })
+
+  it('渲染：默认只列平台与备用补采列；窗口没加载时显示「—」；没有数据时有说明', async () => {
+    const render = (props: Partial<InstanceType<typeof PlatformGroupTable>['$props']> = {}) =>
+      renderToString(
+        createSSRApp({
+          render: () =>
+            h(PlatformGroupTable, {
+              rows: mergePlatforms(
+                [live('doubao', { queued: 3 })],
+                [ended('doubao', { completed: 8, backupTasks: 5 })],
+              ),
+              now: NOW,
+              liveLoaded: true,
+              windowLoaded: true,
+              loading: false,
+              ...props,
+            }),
+        }),
+      )
+    const table = await render()
+    expect(table).toContain('豆包')
+    expect(table).toContain('备用补采')
+    expect(table).toContain('aria-expanded="false"')
+    expect(table).toContain('查看含备用补采的轮次')
+    // 渠道在展开后才出现；没有桌面网页失败时不占一列。
+    expect(table).not.toContain('查看该渠道的轮次')
+    expect(table).not.toContain('失败的采集任务')
+    const pending = await render({ windowLoaded: false })
+    expect(pending).toContain('—')
+    expect(pending).not.toContain('查看含备用补采的轮次')
+    expect(await render({ rows: [] })).toContain('也没有已结束的检测')
+    expect(await render({ rows: [], windowLoaded: false })).toContain('尚未加载')
   })
 })
 
@@ -355,6 +379,58 @@ describe('查询串：轮次筛选', () => {
       range: '6h',
     })
     expect(runFiltersFromQuery(runFiltersToQuery(full))).toEqual(full)
+  })
+
+  it('平台、渠道与只看备用补采写入 URL 和请求，算作筛选；取值不合法时丢弃', () => {
+    const filters = runs({ state: 'all', platform: 'doubao', channel: 'web', backupOnly: true })
+    const query = { state: 'all', platform: 'doubao', channel: 'web', backup: '1' }
+    expect(runFiltersToQuery(filters)).toEqual(query)
+    expect(runFiltersFromQuery(query)).toEqual(filters)
+    expect(buildRunsQuery(filters, false, NOW)).toEqual({
+      state: 'all',
+      platform: 'doubao',
+      channel: 'web',
+      backupOnly: true,
+    })
+    for (const one of [{ platform: 'doubao' }, { channel: 'app' as const }, { backupOnly: true }]) {
+      expect(hasRunFilters(runs(one))).toBe(true)
+      expect(runFiltersKey(runs(one), false)).not.toBe(runFiltersKey(EMPTY_RUN_FILTERS, false))
+    }
+    expect(
+      runFiltersFromQuery({ platform: 'Bad Name', channel: 'platform', backup: 'true' }),
+    ).toEqual(EMPTY_RUN_FILTERS)
+    expect(buildRunsQuery(runs(), false, NOW)).not.toHaveProperty('backupOnly')
+  })
+
+  it('平台选项按国内 / 国外分组；URL 带来的历史平台仍能在下拉里看到', () => {
+    const [domestic, international] = platformOptions()
+    expect(domestic!.options.map((item) => item.value)).toContain('ernie')
+    expect(international!.options.map((item) => item.value)).toContain('chatgpt')
+    expect(
+      platformOptions('old_engine')
+        .flatMap((section) => section.options)
+        .filter((item) => item.value === 'old_engine'),
+    ).toHaveLength(1)
+  })
+
+  it('夹具：轮次按平台、渠道与备用补采筛选，行内是检测实际用到的渠道', async () => {
+    const { handleAdminMonitoring } = await import('./admin-monitoring-fixture.mjs')
+    const read = (query: string) =>
+      handleAdminMonitoring<AdminMonitoringRunPage>(
+        'GET',
+        '/admin/monitoring/runs',
+        new URL(`http://fixture/admin/monitoring/runs?state=all&limit=100&${query}`),
+        { isAdmin: true },
+      )!
+    const backup = read('platform=doubao&channel=web&backupOnly=true').body.items
+    expect(backup.length).toBeGreaterThan(0)
+    for (const run of backup) {
+      expect(run.channels).toContain('web')
+      expect(Number(run.backupTasks)).toBeGreaterThan(0)
+      expect(run).not.toHaveProperty('channel')
+    }
+    expect(read('platform=chatgpt').body.items.every((run) => run.channels[0] === 'api')).toBe(true)
+    expect(read('channel=desktop').status).toBe(400)
   })
 
   it('互斥组合在前端去掉：进行中不带失败率，已结束不带卡住时长，两者同时只保留失败率', () => {
@@ -450,38 +526,44 @@ describe('查询串：时隙筛选', () => {
     expect(slotFiltersFromQuery(slotFiltersToQuery(full))).toEqual(full)
   })
 
-  it('网页端计划：kind=web 可从 URL 还原，类型与变体都显示「网页端计划」', () => {
-    expect(KINDS).toEqual(['daily', 'app', 'web', 'custom'])
+  it('计划类型：国内平台为现役计划并附当前时刻；App 与网页端计划只作历史，时刻只取时隙键', () => {
+    expect(KINDS).toEqual(['daily', 'domestic', 'app', 'web', 'custom'])
+    expect(slotFiltersFromQuery({ kind: 'domestic' })).toEqual(slots({ kind: 'domestic' }))
+    expect(slotFiltersToQuery(slots({ kind: 'domestic' }))).toEqual({ kind: 'domestic' })
     expect(slotFiltersFromQuery({ kind: 'web' })).toEqual(slots({ kind: 'web' }))
-    expect(slotFiltersToQuery(slots({ kind: 'web' }))).toEqual({ kind: 'web' })
-    expect(kindLabel('web')).toBe('网页端计划')
-    expect(variantLabel('web')).toBe('网页端计划')
-    expect(
-      variantLabel('web', {
-        mainLocalTime: '10:30',
-      } as Parameters<typeof variantLabel>[1]),
-    ).toBe('网页端计划 10:30')
+    expect(kindLabel('domestic')).toBe('国内平台')
+    expect(kindLabel('app')).toBe('App 采集（历史）')
+    expect(kindLabel('web')).toBe('网页端计划（历史）')
+    const times = { mainLocalTime: '10:30' } as Parameters<typeof variantLabel>[1]
+    expect(variantLabel('domestic', times)).toBe('国内平台计划 10:30')
+    expect(variantLabel('app', times)).toBe('App 计划（已停用）')
+    expect(variantLabel('web', times, '20261220T1201')).toBe('网页端计划（已停用） 12:01')
   })
 
-  it('夹具：网页端计划的时隙归入 web，汇总固定四行', async () => {
+  it('夹具：今天只有现役计划，历史日期仍能看到 App 与网页端计划；汇总固定五行', async () => {
     const { handleAdminMonitoring } = await import('./admin-monitoring-fixture.mjs')
     type Page = {
       items: { schedule: { name: string; kind: string; variant: string } }[]
       summary: { byKind: { kind: string; total: number }[] }
     }
-    const url = new URL('http://fixture/admin/monitoring/schedule-slots?kind=web')
-    const page = handleAdminMonitoring<Page>('GET', '/admin/monitoring/schedule-slots', url, {
-      isAdmin: true,
-    })!.body
-    expect(page.items.length).toBeGreaterThan(0)
-    for (const item of page.items)
+    const read = (query: string) =>
+      handleAdminMonitoring<Page>(
+        'GET',
+        '/admin/monitoring/schedule-slots',
+        new URL(`http://fixture/admin/monitoring/schedule-slots?${query}`),
+        { isAdmin: true },
+      )!.body
+    const today = read('kind=domestic')
+    expect(today.items.length).toBeGreaterThan(0)
+    for (const item of today.items)
       expect(item.schedule).toMatchObject({
-        name: 'jogeoai:auto-prompt-monitoring:web:v1',
-        kind: 'web',
-        variant: 'web',
+        name: 'jogeoai:auto-prompt-monitoring:domestic:v1',
+        variant: 'domestic',
       })
-    expect(page.summary.byKind.map((row) => row.kind)).toEqual(['daily', 'app', 'web', 'custom'])
-    expect(page.summary.byKind.find((row) => row.kind === 'web')!.total).toBe(page.items.length)
+    expect(today.summary.byKind.map((row) => row.kind)).toEqual([...KINDS])
+    expect(read('kind=web').items).toEqual([])
+    const yesterday = beijingDate(Date.now() - 86_400_000)
+    expect(read(`kind=web&date=${yesterday}`).items.length).toBeGreaterThan(0)
   })
 
   it('请求参数与键：汇总键只含日期与开关；「清空筛选」不把日期算作筛选', () => {
@@ -525,7 +607,7 @@ describe('轮询与错误', () => {
 })
 
 describe('顶部状态条', () => {
-  it('key 池计数与状态文案；容量按平台展开', () => {
+  it('key 池计数与状态文案', () => {
     expect(
       poolCounts({
         totalKeys: '4',
@@ -541,10 +623,21 @@ describe('顶部状态条', () => {
     ).toEqual({ available: 2, cooling: 1, exhausted: 1, invalid: 0, total: 4 })
     expect(poolStatus('low')).toEqual({ label: '余额偏低', tone: 'warn' })
     expect(poolStatus('odd').label).toBe('odd')
-    const view = {
+  })
+  it('采集容量每个「平台 + 渠道」一行，同一平台相邻、App 在前；带入口停用与暂停状态', () => {
+    const view = (
+      platformKey: string,
+      channel: string,
+      patch: Partial<CollectionCapacity> = {},
+      available = true,
+    ): CollectionCapacity => ({
+      platformKey,
+      channel,
+      paused: false,
+      pauseReason: null,
       capacity: {
-        platform: 'doubao',
-        available: false,
+        platform: platformKey,
+        available,
         activeBindings: 1,
         expectedUncollected: '3',
         measuredWeekly: null,
@@ -552,18 +645,48 @@ describe('顶部状态条', () => {
         weeklyCapacity: 100,
         weeklyDemand: 103,
       },
-      queue: { platformCode: 'doubao', waiting: '12', inProgress: 2 },
-    } as AppCapacityQueue
-    expect(capacityRows([view])).toEqual([
-      {
-        platform: 'doubao',
-        available: false,
-        waiting: 12,
-        inProgress: 2,
-        weeklyCapacity: 100,
-        weeklyDemand: 103,
-        expectedUncollected: 3,
-      },
+      queue: { platformCode: platformKey, waiting: '12', inProgress: 2 },
+      ...patch,
+    })
+    const rows = capacityRows([
+      view('qwen', 'web', { paused: true, pauseReason: 'challenge_required' }),
+      view('doubao', 'web', {}, false),
+      view('doubao', 'app'),
     ])
+    expect(rows.map((row) => `${row.platformKey}:${row.channel}`)).toEqual([
+      'doubao:app',
+      'doubao:web',
+      'qwen:web',
+    ])
+    expect(rows[0]).toEqual({
+      platformKey: 'doubao',
+      channel: 'app',
+      available: true,
+      paused: false,
+      pauseReason: null,
+      waiting: 12,
+      inProgress: 2,
+      weeklyCapacity: 100,
+      weeklyDemand: 103,
+      expectedUncollected: 3,
+    })
+    expect(rows[1]!.available).toBe(false)
+    expect(rows[2]).toMatchObject({ paused: true, pauseReason: 'challenge_required' })
+  })
+  it('夹具概览：各渠道之和等于总数，国内平台带备用补采数', async () => {
+    const { handleAdminMonitoring } = await import('./admin-monitoring-fixture.mjs')
+    const { body } = handleAdminMonitoring<AdminMonitoringOverview>(
+      'GET',
+      '/admin/monitoring/overview',
+      new URL('http://fixture/admin/monitoring/overview'),
+      { isAdmin: true },
+    )!
+    const rows = mergePlatforms(body.live.platforms, body.window!.platforms)
+    const sum = (key: 'queued' | 'completed' | 'notCollected') =>
+      rows.reduce((total, row) => total + row[key], 0)
+    expect(sum('queued')).toBe(Number(body.live.queued))
+    expect(sum('completed')).toBe(Number(body.window!.completed))
+    expect(sum('notCollected')).toBe(Number(body.window!.notCollected))
+    expect(rows.find((row) => row.platformKey === 'qwen')!.backupTasks).toBeGreaterThan(0)
   })
 })

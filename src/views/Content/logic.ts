@@ -1,7 +1,7 @@
-import { collectionScope, type CollectionScope } from '@/utils/collectionScope'
 // 文章列表页的纯函数：筛选 ↔ URL ↔ 请求参数、被引计数、轮询合并、引用表格展示文案、导入校验与错误文案。
 // 阶段文案/样式、来源标签、相对时间等列表与详情共用的规则在 ./shared.ts。
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
+import type { SitePlatform } from '@/api/collection'
 import type { Article, ArticleListPage, ArticleListParams } from '@/api/content'
 import type { Option } from '@/composables/analyticsOptions'
 import type { Schema } from '@/types'
@@ -34,7 +34,6 @@ export type ArticleSort = 'citation_desc' | 'first_cited_desc' | 'last_cited_des
 export type CitationSort = ArticleSort
 
 export interface ArticleFilters {
-  collectionScope?: CollectionScope
   /** 已去首尾空白、不超过 200 字；空串表示不搜索。 */
   q: string
   cited: CitedFilter
@@ -107,7 +106,6 @@ function queryString(value: unknown): string {
 /** 路由 query：q、cited、engine、days、ownership、sort、tagId；默认值不写入。 */
 export function filtersToQuery(filters: ArticleFilters): LocationQueryRaw {
   const query: LocationQueryRaw = {}
-  if (filters.collectionScope) query.collectionScope = filters.collectionScope
   if (filters.q) query.q = filters.q
   if (filters.cited) query.cited = filters.cited
   if (filters.engine) query.engine = filters.engine
@@ -125,7 +123,6 @@ export function filtersFromQuery(query: LocationQuery | Record<string, unknown>)
   const ownership = queryString(query.ownership)
   const sort = queryString(query.sort)
   return {
-    collectionScope: collectionScope(query.collectionScope),
     q: normalizeSearch(queryString(query.q)),
     cited: cited === 'yes' || cited === 'no' ? cited : '',
     engine: normalizeEngine(queryString(query.engine)),
@@ -210,7 +207,6 @@ export function buildListParams(
     citationDays: filters.days,
     limit: page.limit ?? PAGE_SIZE,
   }
-  if (filters.collectionScope) params.collectionScope = filters.collectionScope
   if (filters.q) params.q = filters.q
   if (filters.cited) params.cited = filters.cited === 'yes'
   if (filters.engine) params.citationEngine = filters.engine
@@ -545,19 +541,18 @@ export function creditsReleased(article: Pick<Article, 'generation'>): boolean {
 }
 
 /**
- * 「引用平台」选项：当前品牌已启用采集目标的引擎去重（同一引擎可有多个目标），名称经 resolveModelName；
- * URL 中的引擎不在选项里（目标已停用）时补一项，仍可显示为已筛选并切回全部。
+ * 「引用平台」选项：当前品牌已启用的平台，名称经 resolveModelName；
+ * URL 中的平台不在选项里（已停用）时补一项，仍可显示为已筛选并切回全部。
  */
 export function engineOptions(
-  targets: readonly Schema<'CollectionTargetView'>[] | undefined,
+  platforms: readonly Pick<SitePlatform, 'platformKey' | 'displayName' | 'enabled'>[] | undefined,
   selected = '',
 ): Option[] {
   const seen = new Map<string, string>()
-  for (const target of targets ?? []) {
-    // 只取当前品牌已添加（targetId 非空）且启用的采集目标。
-    if (!target.targetId || !target.enabled) continue
-    const key = normalizeEngine(target.engine)
-    if (key && !seen.has(key)) seen.set(key, resolveModelName(target.engine, target.displayName))
+  for (const platform of platforms ?? []) {
+    if (!platform.enabled) continue
+    const key = normalizeEngine(platform.platformKey)
+    if (key && !seen.has(key)) seen.set(key, resolveModelName(key, platform.displayName))
   }
   if (selected && !seen.has(selected)) seen.set(selected, resolveModelName(selected))
   return [...seen.entries()].map(([value, label]) => ({ value, label }))

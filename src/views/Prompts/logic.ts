@@ -1,6 +1,7 @@
-import type { Schema } from '@/types'
+import type { InstantCollection } from '@/api/collection'
 import type { PromptViewWithGroup } from '@/api/prompts'
-import type { MonitoringChannel } from '@/views/Team/monitoringMatrix'
+import type { PromptPerformance } from '@/api/visibility'
+import { ApiError } from '@/utils/request'
 import { createCitationWindow, type CitationWindow } from '@/utils/window'
 import { PRESETS, presetDays, previousWindow, type Preset } from '@/views/Overview/logic'
 
@@ -10,7 +11,7 @@ export type { Preset }
 export const UNGROUPED_KEY = '__ungrouped__'
 export const DEFAULT_PRESET: Preset = '7d'
 
-/** 页面筛选；报表一律按全渠道口径（请求固定带 collectionScope=all）。 */
+/** 页面筛选；报表一律按平台合并。 */
 export interface PromptFilters {
   preset: Preset
   search: string
@@ -24,7 +25,8 @@ export const EMPTY_FILTERS: PromptFilters = {
   engines: [],
 }
 
-export type Performance = Schema<'PromptPerformanceView'>
+/** 合并多个平台的行之后没有单一平台，platformKey 为空。 */
+export type Performance = Omit<PromptPerformance, 'platformKey'> & { platformKey: string | null }
 export type PerformanceMap = Map<string, Performance>
 
 export function buildPromptWindow(preset: Preset, timeZone?: string, now = new Date()) {
@@ -74,8 +76,7 @@ function sumRatio(a: Ratio, b: Ratio): Ratio {
 const capturedTime = (entry: Performance) =>
   entry.lastCapturedAt ? Date.parse(entry.lastCapturedAt) : -Infinity
 /**
- * 后端按「提问版本 × 来源（provider|captureMode|evidenceClass）」各返回一行；
- * 同一提问的多行合并：计数与比率分子分母分别相加，与品牌概览的全来源口径一致。
+ * 后端按「提问版本 × 平台」各返回一行；同一提问的多行合并：计数与比率的分子分母分别相加，与品牌概览同一口径。
  */
 export function mergePerformance(current: Performance | undefined, next: Performance): Performance {
   if (!current) return next
@@ -97,7 +98,7 @@ export function mergePerformance(current: Performance | undefined, next: Perform
     ownCitationRate: sumRatio(current.ownCitationRate, next.ownCitationRate),
     promptVersionId:
       current.promptVersionId === next.promptVersionId ? current.promptVersionId : null,
-    source: current.source === next.source ? current.source : null,
+    platformKey: current.platformKey === next.platformKey ? current.platformKey : null,
   }
 }
 
@@ -190,6 +191,18 @@ export function initialMonitoringMethod(canWrite: boolean): 'POST' | 'GET' {
   return canWrite ? 'POST' : 'GET'
 }
 
+/** 首次开启监控时已启用的平台都暂不可用。服务端没有建立计划，也不会改用其他平台；之后再次进入或刷新会重新开启。 */
+export const MONITORING_UNAVAILABLE_NOTICE =
+  '已启用的 AI 平台暂不可用，每日监控尚未开启。平台恢复后刷新本页即可开启，期间不扣积分。'
+/** 开启监控失败时页面上的提示；只说明平台暂不可用这一种，其余错误不在页面上提示，返回空串。 */
+export function monitoringStartNotice(failure: unknown): string {
+  return failure instanceof ApiError &&
+    failure.status === 503 &&
+    failure.code === 'MONITORING_PROVIDER_UNAVAILABLE'
+    ? MONITORING_UNAVAILABLE_NOTICE
+    : ''
+}
+
 /** 至少保留 1 个启用提问；摘要未就绪时不允许停用。 */
 export function canDisable(
   prompt: Pick<PromptViewWithGroup, 'enabled'>,
@@ -216,71 +229,38 @@ export function brandedLabel(status: string): string {
   return '未分类'
 }
 
+// ---------- 提问的平台范围与立即采集提示 ----------
+
+type ScopePrompt = Pick<PromptViewWithGroup, 'targetScope' | 'platformKeys'>
+type ScopeOption = { platformKey: string }
+
 /**
- * 提问实际监测的平台（按渠道与引擎去重）：all 为品牌全部可监控平台；custom 只取所选且仍启用的平台
+ * 提问实际监测的平台（按 platforms 顺序）：all 为品牌启用的全部平台；custom 只取所选且仍启用的平台
  * （交集为空时该提问本轮不采集，返回空数组）。
  */
-export function promptEngines(
-  prompt: Pick<PromptViewWithGroup, 'targetScope' | 'targetKeys'>,
-  targets: readonly {
-    targetKey: string
-    engine: string
-    label: string
-    rowKey?: string
-    channel?: MonitoringChannel
-  }[],
-) {
-  const scoped =
-    prompt.targetScope === 'custom'
-      ? targets.filter((target) => prompt.targetKeys?.includes(target.targetKey))
-      : targets
-  const seen = new Map<
-    string,
-    {
-      engine: string
-      label: string
-      rowKey: string
-      channel: MonitoringChannel
-    }
-  >()
-  for (const target of scoped) {
-    const channel = target.channel ?? 'api'
-    const rowKey = target.rowKey ?? `${channel}:${target.engine}`
-    if (!seen.has(rowKey))
-      seen.set(rowKey, {
-        engine: target.engine,
-        label: target.label,
-        rowKey,
-        channel,
-      })
-  }
-  return [...seen.values()]
+export function promptPlatforms<T extends ScopeOption>(
+  prompt: ScopePrompt,
+  platforms: readonly T[],
+): T[] {
+  return prompt.targetScope === 'custom'
+    ? platforms.filter((platform) => prompt.platformKeys?.includes(platform.platformKey))
+    : [...platforms]
 }
 
-// ---------- 列表行内选择模型（R1）与立即采集提示（R5） ----------
-
-type ScopePrompt = Pick<PromptViewWithGroup, 'targetScope' | 'targetKeys'>
-type ScopeOption = { targetKey: string; availability?: string; channel?: MonitoringChannel }
-
-/**
- * 提问当前实际监测的单元格键（按 targets 顺序）：all 为全部单元格；custom 只取所选且品牌仍启用的单元格，
- * 已停用的旧键不计入。弹层打开时的勾选状态即为此值。
- */
-export function scopeDraft(prompt: ScopePrompt, targets: readonly ScopeOption[]): string[] {
-  if (prompt.targetScope !== 'custom') return targets.map((target) => target.targetKey)
-  const chosen = new Set(prompt.targetKeys ?? [])
-  return targets.filter((target) => chosen.has(target.targetKey)).map((target) => target.targetKey)
+/** 弹层打开时的勾选状态：提问当前实际监测的平台，已停用的旧平台不计入。 */
+export function scopeDraft(prompt: ScopePrompt, platforms: readonly ScopeOption[]): string[] {
+  return promptPlatforms(prompt, platforms).map((platform) => platform.platformKey)
 }
 
 /** custom 范围的已选平台全部属于后台已在全系统停用的模型时的显示文案。 */
 export const NO_VISIBLE_SCOPE_LABEL = '自定义（当前无可用平台）'
 
 /**
- * 自定义范围但服务端没有返回任何可见平台键：已选平台全部属于后台在全系统停用的模型（服务端隐藏这些键但仍保留，
- * 模型重新启用后自动恢复）。接口形态为 targetScope = 'custom'、targetKeys = []，绝不能当作「全部平台」。
+ * 自定义范围但服务端没有返回任何平台：已选平台全部属于后台在全系统停用的模型（服务端隐藏但仍保留，
+ * 模型重新启用后自动恢复）。接口形态为 targetScope = 'custom'、platformKeys = []，绝不能当作「全部平台」。
  */
 export function scopeHasNoVisiblePlatform(prompt: ScopePrompt): boolean {
-  return prompt.targetScope === 'custom' && !prompt.targetKeys?.length
+  return prompt.targetScope === 'custom' && !prompt.platformKeys?.length
 }
 
 /**
@@ -297,45 +277,40 @@ export function emptyScopeText(prompt: ScopePrompt): { label: string; title: str
 }
 
 /** 平台范围的 PATCH 片段。 */
-export type ScopePatch = { resetTargetScope: true } | { targetKeys: string[] }
+export type ScopePatch = { resetTargetScope: true } | { platformKeys: string[] }
 
 /**
  * 弹层关闭时要保存的范围：草稿与当前实际监测范围相同时返回 null（不保存）；全部勾选保存为「全部平台」；
- * 否则保存为自定义（只保留品牌仍启用的键，排序后提交）。草稿为空时返回 null，空数组在 PATCH 中意味着恢复全部平台，绝不能隐式发送。
+ * 否则保存为自定义（只保留品牌仍启用的平台，排序后提交）。草稿为空时返回 null，空数组在 PATCH 中意味着恢复全部平台，绝不能隐式发送。
  */
 export function scopePatch(
   prompt: ScopePrompt,
   draft: readonly string[],
-  targets: readonly ScopeOption[],
+  platforms: readonly ScopeOption[],
 ): ScopePatch | null {
-  const listed = new Set(targets.map((target) => target.targetKey))
-  const keys = [...new Set(draft.filter((key) => listed.has(key)))].sort()
+  const listed = platforms.map((platform) => platform.platformKey)
+  const keys = listed.filter((key) => draft.includes(key)).sort()
   if (!keys.length) return null
-  const all = targets.length > 0 && targets.every((target) => keys.includes(target.targetKey))
-  if (all) return prompt.targetScope === 'custom' ? { resetTargetScope: true } : null
-  const before = [...scopeDraft(prompt, targets)].sort()
+  if (keys.length === listed.length)
+    return prompt.targetScope === 'custom' ? { resetTargetScope: true } : null
+  const before = scopeDraft(prompt, platforms).sort()
   if (prompt.targetScope === 'custom' && before.join('|') === keys.join('|')) return null
-  return { targetKeys: keys }
+  return { platformKeys: keys }
 }
 
-/** 草稿相对当前实际监测范围新增的单元格键（只计可用的 API 单元格；手机 App 与网页端不计），用于预估本次补采。 */
-export function addedTargetKeys(
+/** 草稿相对当前实际监测范围新增的平台，用于预估本次补采。 */
+export function addedPlatforms<T extends ScopeOption>(
   prompt: ScopePrompt,
   draft: readonly string[],
-  targets: readonly ScopeOption[],
-): string[] {
-  const before = new Set(scopeDraft(prompt, targets))
-  const chosen = new Set(draft)
-  return targets
-    .filter(
-      (target) =>
-        (target.channel ?? 'api') === 'api' && (target.availability ?? 'available') === 'available',
-    )
-    .map((target) => target.targetKey)
-    .filter((key) => chosen.has(key) && !before.has(key))
+  platforms: readonly T[],
+): T[] {
+  const before = new Set(scopeDraft(prompt, platforms))
+  return platforms.filter(
+    ({ platformKey }) => draft.includes(platformKey) && !before.has(platformKey),
+  )
 }
 
-export type InstantCollection = Schema<'InstantCollectionView'>
+export type { InstantCollection }
 export interface InstantNotice {
   kind: 'success' | 'info' | 'warning'
   text: string
@@ -348,38 +323,65 @@ const credits = (value: number | string | null | undefined) => {
     : '0'
 }
 
-/** 写接口返回的立即采集结果 → 提示文案；没有结果（未触发）时返回 null。 */
-export function instantCollectionMessage(view?: InstantCollection | null): InstantNotice | null {
+/**
+ * 写接口返回的立即采集结果 → 提示文案；没有结果（未触发）时返回 null。
+ * scope = domestic 用于保存监控配置：结果只含国内平台（国外平台从下一轮开始），文案写明，避免误以为国外也已开始。
+ */
+export function instantCollectionMessage(
+  view?: InstantCollection | null,
+  scope: 'all' | 'domestic' = 'all',
+): InstantNotice | null {
   if (!view) return null
-  if (view.status === 'started')
-    return {
-      kind: 'success',
-      text: `已开始采集：${view.checkCount} 次检测，约 ${credits(view.estimatedCredits)} 积分`,
-    }
+  const domestic = scope === 'domestic'
+  const subject = domestic ? '国内平台' : ''
+  if (view.status === 'started') {
+    const text = `${subject}已开始采集：${view.checkCount} 次检测，约 ${credits(view.estimatedCredits)} 积分`
+    const skipped = Number(view.skippedForCredits ?? 0)
+    return skipped > 0
+      ? { kind: 'warning', text: `${text}；另有 ${skipped} 条因积分不足未采集` }
+      : { kind: 'success', text }
+  }
   if (view.status === 'already_collected')
-    return { kind: 'info', text: '这些提问与模型今天已采集过，不重复采集' }
+    return {
+      kind: 'info',
+      text: domestic
+        ? '国内平台本周期已处理过，不重复采集；未采到的下一轮继续采集'
+        : '这些提问与平台本周期已处理过，不重复采集；未采到的下一轮继续采集',
+    }
   switch (view.reasonCode) {
     case 'CREDIT_INSUFFICIENT':
       return {
         kind: 'warning',
-        text: `积分不足，未立即采集（需要 ${credits(view.estimatedCredits)} 积分${
+        text: `积分不足，${subject}未立即采集（需要 ${credits(view.estimatedCredits)} 积分${
           view.shortfall != null ? `，还差 ${credits(view.shortfall)}` : ''
         }）；将在下一次计划采集时执行`,
       }
+    case 'SCHEDULED_SLOT_PENDING':
+      return { kind: 'info', text: `当前一轮采集结束后${subject}自动开始` }
     case 'MONITORING_PAUSED':
-      return { kind: 'info', text: '监控计划已暂停，未立即采集' }
+      return { kind: 'info', text: `监控计划已暂停，${subject}未立即采集` }
     case 'MONITORING_TARGETS_REQUIRED':
-      return { kind: 'info', text: '提问没有可用的 AI 平台，未立即采集' }
+      return { kind: 'info', text: `提问没有可用的${subject || ' AI 平台'}，未立即采集` }
+    case 'MONITORING_SELECTION_EMPTY':
+      return { kind: 'info', text: '没有可在国内平台采集的提问，未立即采集' }
+    case 'PLATFORM_UNAVAILABLE':
+      return {
+        kind: 'warning',
+        text: `${domestic ? '国内平台' : '所选平台'}暂不可用，未立即采集；恢复后自动采集`,
+      }
     case 'TARGET_UNAVAILABLE':
     case 'CLORO_KEY_POOL_EXHAUSTED':
       return {
         kind: 'warning',
-        text: `采集服务暂不可用，未立即采集：${view.message ?? view.reasonCode}`,
+        text: view.message
+          ? `采集服务暂不可用，未立即采集：${view.message}`
+          : '采集服务暂不可用，未立即采集',
       }
     default:
       return {
         kind: 'warning',
-        text: `未能立即采集：${view.message ?? view.reasonCode ?? '未知原因'}`,
+        // 未知原因码不显示原码。
+        text: `${subject}未能立即采集：${view.message ?? '未知原因'}`,
       }
   }
 }

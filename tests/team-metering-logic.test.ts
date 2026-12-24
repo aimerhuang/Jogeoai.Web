@@ -1,6 +1,9 @@
+import { createSSRApp, h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it } from 'vitest'
 import type { CreditUsage } from '@/api/credits'
 import type { SubscriptionPlan, TenantSubscription } from '@/api/subscription'
+import UsageBreakdown from '@/views/Team/Metering/components/UsageBreakdown.vue'
 import {
   breakdownRows,
   creditProgress,
@@ -39,6 +42,7 @@ const plan = (
   limits: { maxBrands: 1, maxMembers: 3, maxPrompts: 100, maxCompetitorsPerBrand: 2 },
   signupCredits: 0,
   monthlyCredits: 6400,
+  pricing: { monthlyPrice: null, quarterlyDiscount: null, yearlyDiscount: null },
   dailyMonitoringLimit: 1,
   engineCount: 1,
   features: {
@@ -98,24 +102,35 @@ const usageView = (overrides: Partial<CreditUsage> = {}): CreditUsage => ({
     {
       date: '2026-10-08',
       items: [
-        { type: 'article_generation', credits: 200, count: 2 },
-        { type: 'prompt_monitoring', credits: 30, count: 3 },
+        { type: 'article_generation', platformKey: null, credits: 200, count: 2 },
+        { type: 'prompt_monitoring', platformKey: 'doubao', credits: 20, count: 2 },
+        { type: 'prompt_monitoring', platformKey: 'kimi', credits: 10, count: 1 },
       ],
       total: 230,
     },
     {
       date: '2026-10-10',
-      items: [{ type: 'prompt_monitoring', credits: 100, count: 10 }],
+      items: [
+        { type: 'prompt_monitoring', platformKey: 'kimi', credits: 60, count: 6 },
+        { type: 'prompt_monitoring', platformKey: null, credits: 40, count: 4 },
+      ],
       total: 100,
     },
   ],
   totals: [
-    { type: 'article_generation', credits: 200, count: 2 },
-    { type: 'prompt_monitoring', credits: 130, count: 13 },
+    { type: 'article_generation', platformKey: null, credits: 200, count: 2 },
+    { type: 'prompt_monitoring', platformKey: 'kimi', credits: 70, count: 7 },
+    { type: 'prompt_monitoring', platformKey: null, credits: 40, count: 4 },
+    { type: 'prompt_monitoring', platformKey: 'doubao', credits: 20, count: 2 },
   ],
   totalCredits: 330,
   activeDays: 2,
-  latest: { type: 'prompt_monitoring', credits: 10, occurredAt: '2026-10-10T08:00:00Z' },
+  latest: {
+    type: 'prompt_monitoring',
+    platformKey: 'kimi',
+    credits: 10,
+    occurredAt: '2026-10-10T08:00:00Z',
+  },
   ...overrides,
 })
 
@@ -299,9 +314,37 @@ describe('用量明细', () => {
     expect(Math.round(rows[0]!.share)).toBe(61)
     expect(Math.round(rows[1]!.share)).toBe(39)
   })
+  it('按平台分条时「AI 回答采集」在筛选、图例、柱图和明细中各只有一行，合计正确；展开列出各平台，取不到平台的为「其他」', () => {
+    const view = usageView()
+    const label = 'AI 回答采集'
+    expect(typeChips(view).filter((chip) => chip.label === label)).toHaveLength(1)
+    const series = usageSeries(view, 'all').series.filter((item) => item.label === label)
+    expect(series.map((item) => item.values)).toEqual([[0, 30, 0, 100]])
+    const rows = breakdownRows(view).filter((item) => item.label === label)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ credits: 130, count: 13 })
+    expect(rows[0]!.platforms.map((item) => [item.label, item.credits, item.detail])).toEqual([
+      ['Kimi', 70, '7 条'],
+      ['豆包', 20, '2 条'],
+      ['其他', 40, '4 条'],
+    ])
+    expect(breakdownRows(view)[0]!.platforms).toEqual([])
+  })
+  it('明细组件：只有带平台的类型可以展开', async () => {
+    const rows = breakdownRows(usageView())
+    const html = await renderToString(
+      createSSRApp({ render: () => h(UsageBreakdown, { rows, total: 330 }) }),
+    )
+    expect(html.match(/<details/g)).toHaveLength(1)
+    expect(html).toContain('aria-label="AI 回答采集按平台"')
+    expect(html).toMatch(/其他<\/span>[^]*40 积分 · 4 条/)
+  })
   it('其他类型使用兜底文案，无数据返回空', () => {
     const rows = breakdownRows(
-      usageView({ totals: [{ type: 'other', credits: 5, count: 0 }], totalCredits: 5 }),
+      usageView({
+        totals: [{ type: 'other', platformKey: null, credits: 5, count: 0 }],
+        totalCredits: 5,
+      }),
     )
     expect(rows[0]).toMatchObject({ label: '其他', detail: '0 条', perUnit: null, share: 100 })
     expect(breakdownRows(null)).toEqual([])

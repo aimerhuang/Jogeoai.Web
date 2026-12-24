@@ -14,11 +14,9 @@ import {
   answerModeTag,
   capturedDay,
   durationLabel,
+  modelCategory,
   type DetailView,
 } from '../logic'
-import AppChannelBadge from '@/components/common/AppChannelBadge.vue'
-import WebChannelBadge from '@/components/common/WebChannelBadge.vue'
-import { collectionMethod, isAppRecord, isWebRecord, modelCategory } from '../recordSources'
 
 /** 详情标题区：提问全文、「分组 · 模型（回答模式） · 采集日期」、分享 / 采集详情 / 禁用占位（AI 优化、更多）。 */
 const props = defineProps<{ detail: DetailView; groupName: string | null; timeZone?: string }>()
@@ -26,13 +24,9 @@ const props = defineProps<{ detail: DetailView; groupName: string | null; timeZo
 const modelName = computed(() => resolveModelName(props.detail.engine))
 const day = computed(() => capturedDay(props.detail.capturedAt, props.timeZone))
 const mode = computed(() => answerModeTag(props.detail.answerMode))
-const app = computed(() => isAppRecord(props.detail))
-const web = computed(() => isWebRecord(props.detail))
-const method = computed(() => collectionMethod(props.detail))
-// 只说明模型类别与国内回答的采集方式（App / 网页端 / 官方接口），不显示接入方代码与设备等采集手段。
+// 只说明模型类别与回答本身的信息，不显示采集环境。
 const facts = computed<[string, string][]>(() => [
-  ['模型类别', modelCategory(props.detail)],
-  ...(method.value ? [['采集方式', method.value] as [string, string]] : []),
+  ['模型类别', modelCategory(props.detail.engine)],
   ['实际模型版本', props.detail.modelVersion ?? '未提供'],
   ['国家/地区', props.detail.country ?? '未提供'],
   ['语言', props.detail.locale ?? '未提供'],
@@ -68,8 +62,6 @@ async function share() {
           <ModelMark :engine="detail.engine" size="sm" />
           {{ modelName }}
         </span>
-        <AppChannelBadge v-if="app" />
-        <WebChannelBadge v-else-if="web" />
         <span :class="mode.className" :title="mode.title">{{ mode.label }}</span>
         <span aria-hidden="true">·</span>
         <span class="tabular-nums">{{ day }}</span>

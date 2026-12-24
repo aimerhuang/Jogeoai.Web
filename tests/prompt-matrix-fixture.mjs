@@ -1,11 +1,14 @@
 // 可见度分析矩阵夹具（GET /sites/brand-a/analytics/prompt-matrix）：在回答记录夹具的同一批回答上现算，
 // 口径同后端 PromptMatrixProjector：单元格为范围内单条曝光分 / 名次的平均值，逐日取当天最近一条回答。
-// 列 = 已启用目标 + 有回答的平台；失败 / 未采集的回答不计入。只服务冒烟预览，不能导入 src/。
+// 列 = 已启用平台 + 有回答的平台，每个平台一列（同一平台不同历史来源的回答合并）；失败 / 未采集的回答不计入。
+// 供冒烟预览与测试使用，不能导入 src/。
+import { platformCatalog } from './team-fixture.mjs'
 
-const CHANNEL_ORDER = ['app', 'web', 'api']
-const channelOf = (provider) =>
-  provider === 'app_collector' ? 'app' : provider === 'domestic_collector' ? 'web' : 'api'
-const keyOf = (provider, engine, captureMode) => `${provider}|${engine}|${captureMode}`
+const catalogOrder = (engine) => {
+  const index = platformCatalog.findIndex((row) => row.platformKey === engine)
+  return index < 0 ? platformCatalog.length : index
+}
+
 const localDate = (instant, timeZone) =>
   new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(
     new Date(instant),
@@ -19,9 +22,9 @@ const ratio = (numerator, denominator) => ({
 
 /**
  * @param {URLSearchParams} params
- * @param {{ records: any[], prompts: { promptId: string, groupId: string | null }[], groups: { groupId: string, name: string }[], targets?: { provider: string, engine: string, captureMode: string }[] }} source
+ * @param {{ records: any[], prompts: { promptId: string, groupId: string | null }[], groups: { groupId: string, name: string }[], platforms?: readonly string[] }} source platforms 为已启用平台的 platformKey
  */
-export function promptMatrix(params, { records, prompts, groups, targets = [] }) {
+export function promptMatrix(params, { records, prompts, groups, platforms = [] }) {
   const timeZone = params.get('timeZone') || 'Asia/Shanghai'
   const from = Date.parse(params.get('from') ?? '') || 0
   const to = Date.parse(params.get('to') ?? '') || Date.now()
@@ -39,29 +42,15 @@ export function promptMatrix(params, { records, prompts, groups, targets = [] })
     )
   })
 
-  const platforms = new Map()
-  for (const target of targets) {
-    const key = keyOf(target.provider, target.engine, target.captureMode)
-    platforms.set(key, { key, ...target, configured: true, channel: channelOf(target.provider) })
-  }
-  for (const fact of facts) {
-    const key = keyOf(fact.provider, fact.engine, fact.captureMode)
-    if (!platforms.has(key))
-      platforms.set(key, {
-        key,
-        provider: fact.provider,
-        engine: fact.engine,
-        captureMode: fact.captureMode,
-        configured: false,
-        channel: channelOf(fact.provider),
-      })
-  }
-  const columns = [...platforms.values()].sort(
-    (a, b) =>
-      CHANNEL_ORDER.indexOf(a.channel) - CHANNEL_ORDER.indexOf(b.channel) ||
-      a.engine.localeCompare(b.engine) ||
-      a.provider.localeCompare(b.provider),
-  )
+  const columns = [...new Set([...platforms, ...facts.map((fact) => fact.engine)])]
+    // 列按目录顺序，目录中没有的历史平台按 platformKey 排在末尾。
+    .sort((a, b) => catalogOrder(a) - catalogOrder(b) || a.localeCompare(b))
+    .map((engine) => ({
+      platformKey: engine,
+      engine,
+      displayName: platformCatalog.find((row) => row.platformKey === engine)?.displayName ?? engine,
+      configured: platforms.includes(engine),
+    }))
 
   const groupName = new Map(groups.map((group, index) => [group.groupId, { name: group.name, order: index }]))
   const byPrompt = Map.groupBy(facts, (fact) => fact.promptId)
@@ -69,10 +58,10 @@ export function promptMatrix(params, { records, prompts, groups, targets = [] })
     const latest = [...list].sort((a, b) => b.capturedAt.localeCompare(a.capturedAt))[0]
     const groupId = prompts.find((prompt) => prompt.promptId === promptId)?.groupId ?? null
     const cells = columns.map((column) => {
-      const own = list.filter((fact) => keyOf(fact.provider, fact.engine, fact.captureMode) === column.key)
+      const own = list.filter((fact) => fact.engine === column.platformKey)
       if (!own.length)
         return {
-          platformKey: column.key,
+          platformKey: column.platformKey,
           state: column.configured ? 'no_data' : 'not_configured',
           exposure: null,
           ranking: null,
@@ -101,7 +90,7 @@ export function promptMatrix(params, { records, prompts, groups, targets = [] })
           }
         })
       return {
-        platformKey: column.key,
+        platformKey: column.platformKey,
         state,
         exposure: mean(own.map((fact) => fact.metrics.exposure.value).filter((v) => v !== null)),
         ranking: mean(own.map((fact) => fact.metrics.ranking.value).filter((v) => v !== null)),
@@ -126,7 +115,7 @@ export function promptMatrix(params, { records, prompts, groups, targets = [] })
   const ranks = facts.map((fact) => fact.metrics.ranking.value).filter((v) => v !== null)
   const exposures = eligible.map((fact) => fact.metrics.exposure.value).filter((v) => v !== null)
   return {
-    meta: { snapshotToken: 'matrix-fixture', asOf: new Date().toISOString() },
+    meta: { snapshotToken: 'v3.matrix-fixture', asOf: new Date().toISOString() },
     summary: {
       brandMentionRate: ratio(eligible.filter((fact) => fact.mentionState === 'mentioned').length, eligible.length),
       firstPositionRate: ratio(facts.filter((fact) => fact.metrics.ranking.value === 1).length, eligible.length),

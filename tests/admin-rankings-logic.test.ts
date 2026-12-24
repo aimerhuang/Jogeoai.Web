@@ -187,7 +187,7 @@ describe('质量提示', () => {
     ])
     expect(hints[0]!.items[0]).toContain('Kimi')
     expect(hints[1]!.tone).toBe('bad')
-    expect(hints[2]!.items[0]).toContain('智谱清言、元宝')
+    expect(hints[2]!.items[0]).toContain('智谱清言、腾讯元宝')
     expect(hints[3]!.title).toBe('40 条回答没有成为合格回答（计划 300 条）')
     expect(hints[3]!.items).toEqual([
       '超过等待上限仍未完成（NOT_FINISHED）：22 条',
@@ -262,7 +262,7 @@ describe('范围、输入整理与校验', () => {
       '豆包',
       'DeepSeek',
       '千问',
-      '元宝',
+      '腾讯元宝',
       '智谱清言',
       'Kimi',
     ])

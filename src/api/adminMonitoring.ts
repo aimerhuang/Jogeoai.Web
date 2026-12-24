@@ -1,7 +1,7 @@
 import request from '@/utils/request'
 import type { Schema } from '@/types'
 import { modelConfigApi, type CloroPool } from './modelConfig'
-import { MODEL_BACKFILL_TIMEOUT_MS } from './modelVisibility'
+import { MODEL_BACKFILL_TIMEOUT_MS, type BackfillView } from './modelVisibility'
 import type {
   AdminMonitoringOverdueQuery,
   AdminMonitoringOverduePage,
@@ -16,10 +16,10 @@ import type {
 // 响应类型在 adminMonitoring.types.ts 里引用生成类型；查询参数类型为前端收窄的手写类型。
 export type * from './adminMonitoring.types'
 
-/** App 队列容量（GET /admin/collector-app/capacity 的一行）。 */
-export type AppCapacityQueue = Schema<'AppPlatformCapacityQueueView'>
-/** 「全局补采」的结果：汇总 + 逐品牌两个渠道（items 与按模型「补采今日」同一结构）。 */
-export type GlobalBackfillToday = Schema<'GlobalBackfillTodayView'>
+/** 采集容量的一行（GET /admin/collector-app/capacity）：每个「平台 + 渠道」一行；未暂停时 pauseReason 为空。 */
+export type CollectionCapacity = Schema<'AppPlatformCapacityQueueView'>
+/** 「全局补采」的结果：逐品牌一组（与按模型「补采今日」同一结构）。 */
+export type GlobalBackfillToday = BackfillView
 export type GlobalBackfillTodayRequest = Schema<'GlobalBackfillTodayRequest'>
 /** 全局补采逐个品牌同步处理，与按模型「补采今日」用同一个长超时。 */
 export const GLOBAL_BACKFILL_TIMEOUT_MS = MODEL_BACKFILL_TIMEOUT_MS
@@ -45,13 +45,13 @@ export const adminMonitoringApi = {
       params,
       signal,
     }),
-  /** 各 App 平台的周容量与当前队列（现有接口，053 未迁移等情况可能返回 503）。 */
+  /** 各「平台 + 渠道」的周容量与当前队列（迁移未完成等情况可能返回 503）。 */
   capacity: (signal?: AbortSignal) =>
-    request.get<AppCapacityQueue[]>('/admin/collector-app/capacity', { signal }),
+    request.get<CollectionCapacity[]>('/admin/collector-app/capacity', { signal }),
   /** Cloro key 池概览：复用模型配置页的封装。 */
   cloroPool: (signal?: AbortSignal) => modelConfigApi.getPool(signal),
   /**
-   * 全局补采：全部品牌、全部启用平台，当前周期还没采到结果的组合重新下发（设备正在采的跳过，暂停平台照常排队）。
+   * 全局补采：全部品牌、全部启用平台，当前周期还没采到结果的组合重新下发或重新排队（正在采的跳过，主备渠道都不可用的平台不新排）。
    * idempotencyKey 必填（8–191 个字符），每次点击生成一个；超时 / 网络失败后的重试沿用同一个键，服务端不会重复下发。
    * 缺键 400 IDEMPOTENCY_KEY_REQUIRED、键长度不符 400 INVALID_IDEMPOTENCY_KEY、原因超长 400 INVALID_REASON。
    * 请求体可省略，这里总是发送 JSON 对象，避免空请求体没有 Content-Type。

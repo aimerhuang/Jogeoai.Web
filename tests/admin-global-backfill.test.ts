@@ -6,14 +6,23 @@ import {
   GLOBAL_BACKFILL_TIMEOUT_MS,
   type GlobalBackfillToday,
 } from '@/api/adminMonitoring'
-import { MODEL_BACKFILL_TIMEOUT_MS } from '@/api/modelVisibility'
+import {
+  MODEL_BACKFILL_TIMEOUT_MS,
+  type BackfillBrand,
+  type BackfillPlatformResult,
+  type BackfillResult,
+} from '@/api/modelVisibility'
 import request, { ApiError } from '@/utils/request'
 import {
   backfillCell,
+  backfillReason,
   backfillSummary,
   GLOBAL_BACKFILL_DESCRIPTION,
+  GLOBAL_BACKFILL_RESULT_DESCRIPTION,
   globalBackfillError,
   isUnknownOutcome,
+  MODEL_BACKFILL_RESULT_DESCRIPTION,
+  modelBackfillDescription,
   newBackfillKey,
 } from '@/views/Admin/backfill/logic'
 import {
@@ -21,17 +30,42 @@ import {
   type GlobalBackfillDeps,
 } from '@/views/Admin/Monitoring/useGlobalBackfill'
 
-const empty: GlobalBackfillToday = {
-  brandCount: 0,
-  apiStarted: 0,
-  appQueued: 0,
-  appRequeued: 0,
-  leased: 0,
-  creditInsufficient: 0,
-  skipped: 0,
-  replayed: 0,
-  items: [],
-}
+const empty: GlobalBackfillToday = { items: [] }
+const platform = (
+  platformKey: string,
+  overrides: Partial<BackfillPlatformResult> = {},
+): BackfillPlatformResult => ({
+  platformKey,
+  queuedCount: 0,
+  requeuedCount: 0,
+  leasedCount: 0,
+  skippedForCredits: 0,
+  reasonCode: null,
+  ...overrides,
+})
+const result = (overrides: Partial<BackfillResult> = {}): BackfillResult => ({
+  status: 'queued',
+  queuedCount: 0,
+  requeuedCount: 0,
+  leasedCount: 0,
+  skippedForCredits: 0,
+  estimatedCredits: 0,
+  deadlineAt: null,
+  reasonCode: null,
+  message: null,
+  replayed: false,
+  platforms: [],
+  ...overrides,
+})
+const brand = (siteName: string, value: BackfillResult): BackfillBrand => ({
+  tenantId: 't',
+  tenantName: '团队',
+  siteId: siteName,
+  siteName,
+  result: value,
+})
+const stats = (items: BackfillBrand[]) =>
+  Object.fromEntries(backfillSummary({ items }).map((stat) => [stat.key, stat.value]))
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason: unknown) => void
@@ -113,10 +147,11 @@ describe('全局补采流程', () => {
     backfill.close()
     expect(backfill.open.value).toBe(true)
     expect(run).toHaveBeenCalledTimes(1)
-    slow.resolve({ ...empty, brandCount: 3 })
+    const view = { items: [brand('品牌', result())] }
+    slow.resolve(view)
     expect(await running).toBe(true)
     expect(backfill.loading.value).toBe(false)
-    expect(backfill.result.value?.brandCount).toBe(3)
+    expect(backfill.result.value).toEqual(view)
     backfill.close()
     expect(backfill.open.value).toBe(false)
     expect(backfill.result.value).toBeNull()
@@ -153,7 +188,7 @@ describe('全局补采流程', () => {
     const running = backfill.start()
     scope.stop()
     expect(signal?.aborted).toBe(true)
-    slow.resolve({ ...empty, brandCount: 9 })
+    slow.resolve(empty)
     expect(await running).toBe(false)
     expect(backfill.result.value).toBeNull()
   })
@@ -182,20 +217,164 @@ describe('全局补采流程', () => {
   })
 })
 
-describe('全局补采文案', () => {
-  it('确认说明：范围、重新下发、跳过正在采集、暂停平台排队、业务限制与扣费口径', () => {
+describe('补采文案', () => {
+  it('确认说明：范围、重新下发、跳过正在采集、没有可用渠道的平台、业务限制与扣费口径', () => {
     for (const text of [
       '全部品牌的全部启用平台',
-      '排队中、等待重试、失败或未生成的都会补',
-      '设备正在采集的组合跳过',
-      '平台暂停时照常排队，恢复后才会采集',
+      '排队中、等待重试的重新下发，失败或未生成的重新排队',
+      '正在采集的组合跳过；没有可用采集渠道的平台不新排队',
       '积分不足、监控暂停、团队冻结、套餐不含的模型',
       '按每日监控口径扣品牌积分，采到才扣',
       '不限次数',
-      'API、App 与网页渠道',
-      '网页端只把从未发出的任务原地重新下发，可能已发出但未采到的组合新建任务再问一次',
     ])
       expect(GLOBAL_BACKFILL_DESCRIPTION).toContain(text)
+    const model = modelBackfillDescription('文心一言')
+    for (const text of ['用到「文心一言」的品牌', '只补该模型', '采到才扣', '不限次数'])
+      expect(model).toContain(text)
+    // 结果的品牌数不含系统 / 已删除团队，可能小于列表的 affectedBrands：确认框不引用品牌数。
+    expect(model).not.toMatch(/\d+ 个品牌/)
+  })
+  it('所有说明都不分采集渠道', () => {
+    for (const text of [
+      GLOBAL_BACKFILL_DESCRIPTION,
+      GLOBAL_BACKFILL_RESULT_DESCRIPTION,
+      MODEL_BACKFILL_RESULT_DESCRIPTION,
+      modelBackfillDescription('豆包'),
+    ])
+      expect(text).not.toMatch(/API|App|网页/)
+  })
+})
+
+describe('补采结果', () => {
+  it('原因码显示中文，未知码退回服务端说明', () => {
+    expect(backfillReason(result({ reasonCode: 'TENANT_FROZEN' }))).toBe('团队已冻结')
+    expect(backfillReason(result({ reasonCode: 'PLATFORM_UNAVAILABLE' }))).toBe(
+      '没有可用的采集渠道',
+    )
+    expect(backfillReason(result({ reasonCode: 'SITE_ARCHIVED', message: '品牌已归档。' }))).toBe(
+      '品牌已归档。',
+    )
+    expect(backfillReason(result({ reasonCode: 'toString', message: '原文' }))).toBe('原文')
+  })
+  it('已排队：合计与逐平台明细；只重新下发时单独说明；没有可用渠道的平台写明原因', () => {
+    expect(
+      backfillCell(
+        result({
+          queuedCount: 4,
+          requeuedCount: '1',
+          leasedCount: 1,
+          estimatedCredits: 40,
+          message: '服务端说明',
+          platforms: [
+            platform('doubao', { queuedCount: 2, requeuedCount: 1, leasedCount: 1 }),
+            platform('kimi', { queuedCount: '2' }),
+            platform('ernie', { reasonCode: 'PLATFORM_UNAVAILABLE' }),
+            platform('deepseek', { reasonCode: 'NOTHING_TO_BACKFILL' }),
+          ],
+        }),
+      ),
+    ).toEqual({
+      label: '已排队',
+      tone: 'good',
+      detail: '新排队 4 · 重新下发 1 · 正在采集 1 · 预计 40 积分',
+      platforms: '豆包 3（正在采集 1） · Kimi 2 · 文心一言（没有可用的采集渠道）',
+      title: '服务端说明',
+    })
+    expect(
+      backfillCell(
+        result({ requeuedCount: 4, platforms: [platform('kimi', { requeuedCount: 4 })] }),
+      ),
+    ).toMatchObject({ label: '已重新下发', detail: '重新下发 4', platforms: 'Kimi 4' })
+  })
+  it('部分已排队：警示样式，写明哪个平台积分不足；不是积分原因时写明原因', () => {
+    expect(
+      backfillCell(
+        result({
+          status: 'partial',
+          queuedCount: 3,
+          skippedForCredits: 2,
+          estimatedCredits: 30,
+          reasonCode: 'CREDIT_INSUFFICIENT',
+          platforms: [
+            platform('doubao', { queuedCount: 3 }),
+            platform('kimi', { skippedForCredits: 2, reasonCode: 'CREDIT_INSUFFICIENT' }),
+          ],
+        }),
+      ),
+    ).toMatchObject({
+      label: '部分已排队',
+      tone: 'warn',
+      detail: '新排队 3 · 积分不足 2 · 预计 30 积分',
+      platforms: '豆包 3 · Kimi 2（积分不足）',
+    })
+    expect(
+      backfillCell(
+        result({ status: 'partial', queuedCount: 1, reasonCode: 'SCHEDULED_SLOT_PENDING' }),
+      ).detail,
+    ).toBe('新排队 1 · 定时采集进行中')
+  })
+  it('重试返回用中性样式并写明没有重复下发', () => {
+    expect(backfillCell(result({ queuedCount: 3, replayed: true }))).toMatchObject({
+      label: '已排队',
+      tone: 'neutral',
+      detail: '新排队 3 · 重试返回，未重复下发',
+    })
+  })
+  it('积分不足、处理失败、跳过、无需补采与没有可补采的平台', () => {
+    expect(
+      backfillCell(
+        result({
+          status: 'skipped',
+          reasonCode: 'CREDIT_INSUFFICIENT',
+          skippedForCredits: 4,
+          estimatedCredits: '40.5',
+        }),
+      ),
+    ).toMatchObject({ label: '积分不足', tone: 'warn', detail: '预计需 40.5 积分 · 未补采' })
+    expect(
+      backfillCell(result({ status: 'skipped', reasonCode: 'BACKFILL_FAILED' })),
+    ).toMatchObject({ label: '处理失败', tone: 'bad' })
+    expect(backfillCell(result({ status: 'skipped', reasonCode: 'TENANT_FROZEN' }))).toMatchObject({
+      label: '未补采',
+      tone: 'neutral',
+      detail: '团队已冻结',
+    })
+    const nothing = { status: 'nothing_to_backfill', reasonCode: 'NOTHING_TO_BACKFILL' } as const
+    expect(backfillCell(result(nothing))).toMatchObject({
+      label: '无需补采',
+      detail: '本周期已采到或还没到定时采集时间',
+    })
+    expect(backfillCell(result({ ...nothing, leasedCount: 2 })).detail).toBe('正在采集 2')
+    expect(
+      backfillCell(result({ status: 'not_applicable', message: '品牌没有启用的平台。' })),
+    ).toEqual({ label: '—', tone: null, detail: '', platforms: '', title: '品牌没有启用的平台。' })
+  })
+  it('汇总按品牌或组合计数：积分不足的品牌不重复算进其他跳过，重试返回不算新排队', () => {
+    const items = [
+      brand('一', result({ queuedCount: 2, requeuedCount: 1, leasedCount: '3' })),
+      brand('二', result({ status: 'partial', queuedCount: 1, skippedForCredits: 4 })),
+      brand(
+        '三',
+        result({ status: 'skipped', reasonCode: 'CREDIT_INSUFFICIENT', skippedForCredits: 5 }),
+      ),
+      brand('四', result({ status: 'skipped', reasonCode: 'TENANT_FROZEN' })),
+      brand('五', result({ status: 'nothing_to_backfill' })),
+      brand('六', result({ status: 'not_applicable' })),
+    ]
+    expect(backfillSummary({ items })).toEqual([
+      { key: 'brands', label: '检查品牌', unit: '', value: '6' },
+      { key: 'queued', label: '新排队', unit: '组合', value: '3', tone: 'good' },
+      { key: 'requeued', label: '重新下发', unit: '组合', value: '1', tone: 'good' },
+      { key: 'leased', label: '正在采集', unit: '组合', value: '3' },
+      { key: 'creditInsufficient', label: '积分不足', unit: '组合', value: '9', tone: 'warn' },
+      { key: 'skipped', label: '其他跳过', unit: '品牌', value: '2' },
+    ])
+    expect(stats([brand('一', result({ queuedCount: 2, replayed: true }))])).toMatchObject({
+      brands: '1',
+      queued: '0',
+      replayed: '1',
+    })
+    expect(stats([])).toMatchObject({ brands: '0', queued: '0', skipped: '0' })
   })
 })
 
@@ -215,69 +394,28 @@ describe('夹具镜像全局补采', () => {
     expect(call('key-aaaaaaaa', true, { reason: 'x'.repeat(501) }).body.error?.code).toBe(
       'INVALID_REASON',
     )
-    const first: GlobalBackfillToday = call('key-aaaaaaaa').body
-    expect(first).toMatchObject({
-      brandCount: 8,
-      apiStarted: 1,
-      appQueued: 2,
-      appRequeued: 7,
-      webQueued: 2,
-      webRequeued: 1,
-      leased: 5,
-      creditInsufficient: 3,
-      replayed: 0,
+    const first = call('key-aaaaaaaa').body.items
+    expect(stats(first)).toEqual({
+      brands: '8',
+      queued: '7',
+      requeued: '5',
+      leased: '4',
+      creditInsufficient: '5',
+      skipped: '3',
     })
-    // 结果单元格：重新下发、正在采集中、暂停平台。
-    const brand = first.items.find((item) => item.siteName === '示例品牌三')!
-    expect(backfillCell(brand.app)).toMatchObject({
-      label: '已重新下发',
-      detail: '重新下发 4 个 · 正在采集中 1 个',
-      note: '平台暂停中：Kimi，恢复后才会采集',
+    const cell = (site: string) =>
+      backfillCell(first.find((item) => item.siteName === site)!.result)
+    expect(cell('示例品牌一').platforms).toBe(
+      '豆包 3（正在采集 1） · Kimi 2 · 文心一言（没有可用的采集渠道）',
+    )
+    expect(cell('示例品牌二')).toMatchObject({
+      label: '部分已排队',
+      platforms: '豆包 3 · ChatGPT 2（积分不足）',
     })
-    expect(backfillCell(brand.api)).toMatchObject({ label: '无需补采', detail: '正在采集中 2 个' })
-    expect(backfillCell(brand.web, 'web')).toMatchObject({
-      label: '无需补采',
-      detail: '正在采集中 1 个',
-    })
-    // 网页端：新排队 + 重新下发、积分不足、没有网页端目标（不适用）、只有网页端缺（如文心）。
-    const web = (site: string) =>
-      backfillCell(first.items.find((item) => item.siteName === site)!.web, 'web')
-    expect(web('示例品牌一')).toMatchObject({
-      label: '已排队',
-      detail: '新排队 2 个组合 · 重新下发 1 个 · 预计 20 积分',
-    })
-    expect(web('示例品牌二')).toMatchObject({
-      label: '积分不足',
-      detail: '预计需 30 积分 · 未补采',
-    })
-    expect(web('示例品牌四')).toMatchObject({ label: '—', tone: null, detail: '' })
-    expect(web('示例品牌七')).toMatchObject({
-      label: '已排队',
-      detail: '新排队 1 个组合 · 预计 10 积分',
-    })
-    expect(backfillSummary(first).map((stat) => stat.key)).toEqual([
-      'brandCount',
-      'apiStarted',
-      'appQueued',
-      'appRequeued',
-      'webQueued',
-      'webRequeued',
-      'leased',
-      'creditInsufficient',
-      'skipped',
-    ])
-
-    const replay = call('key-aaaaaaaa').body
-    expect(replay).toMatchObject({ apiStarted: 0, appQueued: 0, webQueued: 0, replayed: 5 })
-    const next = call('key-bbbbbbbb').body
-    expect(next).toMatchObject({
-      apiStarted: 0,
-      appQueued: 0,
-      webQueued: 0,
-      webRequeued: 4,
-      replayed: 0,
-    })
-    expect(Number(next.leased)).toBeGreaterThan(Number(first.leased))
+    // 同一个键：新排队过的品牌按重放返回，不再计入新排队。
+    expect(stats(call('key-aaaaaaaa').body.items)).toMatchObject({ queued: '0', replayed: '2' })
+    // 换新键：上次排队的任务还开着，只重新下发。
+    expect(stats(call('key-bbbbbbbb').body.items)).toMatchObject({ queued: '0', requeued: '12' })
   })
 })
 

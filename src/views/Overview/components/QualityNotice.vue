@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { AlertTriangle } from 'lucide-vue-next'
+import type { AnalyticsMeta } from '@/api/visibility'
 import type { Schema } from '@/types'
 import { competitorUnavailableText } from '../logic'
 
 const props = defineProps<{
-  meta: Schema<'AnalyticsMeta'>
+  meta: AnalyticsMeta
   quality: Schema<'DashboardQuality'>
   previousError: string
   groupsSkipped: boolean
@@ -16,8 +17,6 @@ const messages = computed(() => {
   const list: string[] = []
   const pending = Number(props.quality?.pendingAnalysisChecks ?? 0)
   const failed = Number(props.quality?.failedAnalysisChecks ?? 0)
-  const unknown = Number(props.meta.answerCountsByChannel?.unknown ?? 0)
-  if (unknown > 0) list.push(`有 ${unknown} 条有效回答未记录采集方式，已计入统计。`)
   if (props.meta.configurationOutdated)
     list.push('品牌配置已更新，当前分析仍基于旧配置，重算完成后数据会变化。')
   if (pending > 0) list.push(`有 ${pending} 条回答待分析，指标可能偏低。`)

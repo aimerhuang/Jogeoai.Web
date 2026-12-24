@@ -14,7 +14,7 @@ import {
   brandLimit,
   competitorLimit,
   emptyForm,
-  enabledEngines,
+  enabledPlatforms,
   filterBrands,
   patchHasChanges,
   REANALYSIS_NOTICE,
@@ -36,7 +36,7 @@ const CONFLICT_MESSAGE = '品牌信息已被更新，请刷新后重试'
 
 /**
  * 品牌管理页数据流：自行拉取 active 品牌列表 → 选中品牌（路由参数 > 当前品牌 > 第一个）→
- * 并行加载品牌详情、竞品与监控目标（只展示已启用模型与跟随标记，配置入口跳转团队监控页）；所有写操作带 expectedVersion，
+ * 并行加载品牌详情、竞品与监控目标（只展示已启用平台与跟随标记，配置入口跳转团队监控页）；所有写操作带 expectedVersion，
  * 409 版本冲突提示并重载，PLAN_LIMIT_EXCEEDED 交给 usePlanLimit。
  */
 export function useBrandManagement() {
@@ -127,12 +127,7 @@ export function useBrandManagement() {
       competitors.data.value ? activeCompetitors.value.length : undefined,
     ),
   )
-  // 目录只用于标记已启用渠道是否已关闭；加载失败时不置灰，不影响摘要本身。
-  const catalog = useResource(
-    () => user.contextKey,
-    (signal) => collectionApi.catalog(signal).catch(() => null),
-  )
-  const engines = computed(() => enabledEngines(targets.data.value, catalog.data.value))
+  const platforms = computed(() => enabledPlatforms(targets.data.value))
   const dailyLimit = computed(() => {
     const value = Number(subscription.current?.plan.dailyMonitoringLimit)
     return Number.isFinite(value) ? value : null
@@ -312,7 +307,7 @@ export function useBrandManagement() {
     activeCompetitors,
     brandLimitState,
     competitorLimitState,
-    engines,
+    platforms,
     dailyLimit,
     memberCount,
     targetsFollowing,

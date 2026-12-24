@@ -6,16 +6,32 @@ import type { EnrollmentReveal } from '@/api/collectorDevices'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { API_BASE_URL } from '@/utils/request'
-import { activationCommand, defaultApiOrigin, localDeadline, remaining } from '../logic'
+import {
+  activationCommand,
+  defaultApiOrigin,
+  localDeadline,
+  remaining,
+  TERMINAL_KINDS,
+  type TerminalKind,
+} from '../logic'
 
 const props = defineProps<{ result: EnrollmentReveal }>()
+/** 终端类型：决定激活命令，可在这里切换。 */
+const kind = defineModel<TerminalKind>('kind', { required: true })
 const origin = ref(defaultApiOrigin(API_BASE_URL, window.location))
 const now = ref(Date.now())
 // 组件在收到生成结果时创建：有效期从这一刻起按服务端给的时长计算，不受本机时钟快慢影响。
 const deadline = localDeadline(props.result.createdAt, props.result.expiresAt, now.value)
 const expired = computed(() => deadline <= now.value)
-const command = computed(() => activationCommand(origin.value, props.result.code))
+const command = computed(() => activationCommand(origin.value, props.result.code, kind.value))
 let timer: ReturnType<typeof setInterval>
 onMounted(() => {
   timer = setInterval(() => {
@@ -75,7 +91,19 @@ async function copy(value: string | null, label: string) {
       </p>
     </div>
     <div class="space-y-2">
-      <Label for="terminal-activation-command">在采集电脑上运行</Label>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <Label for="terminal-activation-command">在采集电脑上运行</Label>
+        <Select v-model="kind"
+          ><SelectTrigger size="sm" class="w-36" aria-label="终端类型"
+            ><SelectValue
+          /></SelectTrigger>
+          <SelectContent>
+            <SelectItem v-for="item in TERMINAL_KINDS" :key="item.value" :value="item.value">{{
+              item.label
+            }}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
       <div class="flex items-start gap-2 rounded-lg border bg-muted/30 p-2.5">
         <code
           id="terminal-activation-command"

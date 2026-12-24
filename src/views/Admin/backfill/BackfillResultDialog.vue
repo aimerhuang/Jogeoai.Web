@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Loader2 } from 'lucide-vue-next'
-import type { ModelBackfillChannelResult, ModelBackfillTodayItem } from '@/api/modelVisibility'
+import type { BackfillView } from '@/api/modelVisibility'
 import { tagClass } from '@/components/common/tag'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,20 +20,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { backfillCell, backfillSummary, type BackfillTotals } from './logic'
-
-const NOT_APPLICABLE: ModelBackfillChannelResult = {
-  status: 'notApplicable',
-  reasonCode: null,
-  message: '',
-  pairCount: 0,
-  estimatedCredits: 0,
-  replayed: false,
-}
+import { backfillCell, backfillSummary } from './logic'
 
 /**
  * 管理员补采的结果弹窗（按模型「补采今日」与「全局补采」共用）：请求中不可关闭（服务端逐个品牌同步处理），
- * 失败可重试（沿用同一次点击的幂等键），结果按汇总 + 逐品牌三个渠道（API、App、网页）展示。
+ * 失败可重试（沿用同一次点击的幂等键），结果按汇总 + 逐品牌一行展示，行内列出各平台明细。
  */
 const props = defineProps<{
   title: string
@@ -42,7 +33,7 @@ const props = defineProps<{
   emptyText: string
   loading: boolean
   error: string
-  result: (BackfillTotals & { items: readonly ModelBackfillTodayItem[] }) | null
+  result: BackfillView | null
 }>()
 const emit = defineEmits<{ close: []; retry: [] }>()
 
@@ -52,15 +43,8 @@ const rows = computed(() =>
     key: `${item.tenantId}:${item.siteId}`,
     site: item.siteName,
     tenant: item.tenantName,
-    cells: (['api', 'app', 'web'] as const).map((channel) => ({
-      channel,
-      // 旧服务端没有 web 部分时按不适用显示「—」。
-      ...backfillCell(item[channel] ?? NOT_APPLICABLE, channel),
-    })),
+    cell: backfillCell(item.result),
   })),
-)
-const empty = computed(
-  () => !!props.result && (Number(props.result.brandCount) === 0 || !props.result.items.length),
 )
 function close(open: boolean) {
   if (!open && !props.loading) emit('close')
@@ -73,7 +57,7 @@ function hold(event: Event) {
 <template>
   <Dialog open @update:open="close">
     <DialogContent
-      class="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-4xl"
+      class="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-3xl"
       :show-close-button="!loading"
       @escape-key-down="hold"
       @pointer-down-outside="hold"
@@ -102,7 +86,7 @@ function hold(event: Event) {
         <Button variant="outline" size="sm" @click="emit('retry')">重试</Button>
       </div>
       <template v-else-if="result">
-        <dl class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <dl class="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <div v-for="stat in stats" :key="stat.key" class="rounded-lg border px-3 py-2">
             <dt class="text-xs text-muted-foreground">
               {{ stat.label
@@ -122,7 +106,7 @@ function hold(event: Event) {
           </div>
         </dl>
         <p
-          v-if="empty"
+          v-if="!result.items.length"
           role="status"
           class="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground"
         >
@@ -134,9 +118,7 @@ function hold(event: Event) {
               <TableRow>
                 <TableHead>品牌</TableHead>
                 <TableHead>团队</TableHead>
-                <TableHead>API 结果</TableHead>
-                <TableHead>App 结果</TableHead>
-                <TableHead>网页结果</TableHead>
+                <TableHead>结果</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -150,21 +132,21 @@ function hold(event: Event) {
                   >{{ row.tenant }}</TableCell
                 >
                 <TableCell
-                  v-for="cell in row.cells"
-                  :key="cell.channel"
-                  class="max-w-56 align-top whitespace-normal"
-                  :title="cell.title || undefined"
+                  class="min-w-64 align-top whitespace-normal"
+                  :title="row.cell.title || undefined"
                 >
-                  <span v-if="cell.tone" :class="tagClass(cell.tone)">{{ cell.label }}</span>
-                  <span v-else class="text-muted-foreground">{{ cell.label }}</span>
                   <span
-                    v-if="cell.detail"
-                    class="mt-1 block text-xs text-muted-foreground tabular-nums"
-                    >{{ cell.detail }}</span
+                    :class="row.cell.tone ? tagClass(row.cell.tone) : 'text-muted-foreground'"
+                    >{{ row.cell.label }}</span
                   >
-                  <span v-if="cell.note" class="mt-1 block text-xs text-amber-800">{{
-                    cell.note
+                  <span v-if="row.cell.platforms" class="mt-1 block tabular-nums">{{
+                    row.cell.platforms
                   }}</span>
+                  <span
+                    v-if="row.cell.detail"
+                    class="mt-1 block text-xs text-muted-foreground tabular-nums"
+                    >{{ row.cell.detail }}</span
+                  >
                 </TableCell>
               </TableRow>
             </TableBody>

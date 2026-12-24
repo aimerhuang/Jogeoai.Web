@@ -85,8 +85,9 @@ const needsRefresh = computed(() => sources.requiresRefresh.value || urls.requir
         </button>
       </p>
 
-      <div class="overflow-hidden rounded-lg border">
-        <table class="w-full table-fixed text-sm">
+      <!-- 窄屏横向滚动：固定列宽超出屏幕时不能把标题列压成 0 宽。 -->
+      <div class="overflow-x-auto rounded-lg border">
+        <table class="w-full min-w-[720px] table-fixed text-sm">
           <thead class="bg-muted/40 text-xs text-muted-foreground">
             <tr>
               <th scope="col" class="w-20 px-4 py-2.5 text-left font-medium">

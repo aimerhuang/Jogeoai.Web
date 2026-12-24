@@ -1,5 +1,5 @@
 import { computed, ref, watch } from 'vue'
-import { withoutLegacyScope } from '@/utils/collectionScope'
+import { withoutLegacyQuery } from '@/utils/legacyQuery'
 import { useRoute, useRouter } from 'vue-router'
 import { collectionApi } from '@/api/collection'
 import { teamApi } from '@/api/team'
@@ -35,7 +35,7 @@ export function useTeamOverview() {
   const state = ref<OverviewState>(stateFromQuery(route.query))
   // 旧链接里的渠道 / 设备参数与 provider:engine 形式的模型值：初始化时改写为规范 query。
   if (
-    withoutLegacyScope(route.query, ['collectionScope']) ||
+    withoutLegacyQuery(route.query) ||
     (route.query.engine ?? '') !== state.value.engine
   )
     void router.replace({ query: stateToQuery(state.value) })

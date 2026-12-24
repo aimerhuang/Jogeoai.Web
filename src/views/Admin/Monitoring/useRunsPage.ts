@@ -32,7 +32,7 @@ export function useRunsPage() {
   const loadedKey = ref('')
   const currentKey = () => `${user.contextKey}:${runFiltersKey(filters.value, includeSystem.value)}`
 
-  // 外部改 URL（例如从任务大盘点 Provider 跳过来、浏览器后退）时同步筛选。
+  // 外部改 URL（例如从任务大盘点平台跳过来、浏览器后退）时同步筛选。
   watch(
     () => route.query,
     (query) => {

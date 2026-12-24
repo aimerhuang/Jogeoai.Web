@@ -1,10 +1,12 @@
 import { effectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/utils/request'
 import { useAnswerList } from '@/views/ModelAnswer/useAnswerList'
-import { reportParams } from '@/utils/collectionScope'
+import { answerRecords } from './answer-records-fixture.mjs'
 
 const mocks = vi.hoisted(() => ({
   records: vi.fn(),
+  replace: vi.fn(),
   toast: vi.fn(),
   route: { query: {} as Record<string, string> },
   brand: { currentBrandId: 'site', currentBrand: { timeZone: 'Asia/Shanghai' } },
@@ -15,7 +17,7 @@ vi.mock('vue-sonner', () => ({ toast: mocks.toast }))
 vi.mock('@/api/answer', () => ({ monitoringApi: { records: mocks.records } }))
 vi.mock('vue-router', () => ({
   useRoute: () => mocks.route,
-  useRouter: () => ({ replace: vi.fn() }),
+  useRouter: () => ({ replace: mocks.replace }),
 }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ contextKey: 'team' }) }))
 vi.mock('@/stores/brand', () => ({ useBrandStore: () => mocks.brand }))
@@ -28,11 +30,13 @@ const page = (ids: string[], nextCursor: string | null = null, token = 'report')
   meta: { snapshotToken: token },
 })
 
-describe('全渠道回答记录', () => {
+describe('回答记录按平台合并', () => {
   let scope = effectScope()
   beforeEach(() => {
     scope = effectScope()
     mocks.records.mockReset()
+    mocks.replace.mockReset()
+    mocks.toast.mockReset()
     mocks.route.query = {}
     mocks.switched = false
   })
@@ -46,7 +50,7 @@ describe('全渠道回答记录', () => {
     const list = scope.run(useAnswerList)!
     await vi.waitFor(() => expect(list.loaded.value).toBe(true))
     expect(mocks.records).toHaveBeenCalledTimes(1)
-    expect(mocks.records.mock.calls[0]![1]).toMatchObject({ collectionScope: 'all' })
+    expect(mocks.records.mock.calls[0]![1]).not.toHaveProperty('collectionScope')
     expect(list.items.value.map((item) => item.checkId)).toEqual(['web', 'app'])
     expect(list.totalCount.value).toBe(3)
     list.next()
@@ -64,7 +68,7 @@ describe('全渠道回答记录', () => {
     expect(mocks.records).toHaveBeenCalledTimes(3)
   })
 
-  it('切换模型后新建快照（仍按全渠道），上一请求晚到不会覆盖当前结果', async () => {
+  it('切换模型后新建快照，上一请求晚到不会覆盖当前结果', async () => {
     let resolveFirst!: (value: ReturnType<typeof page>) => void
     mocks.records
       .mockImplementationOnce(
@@ -79,30 +83,59 @@ describe('全渠道回答记录', () => {
     await vi.waitFor(() => expect(list.snapshotToken.value).toBe('doubao-token'))
     resolveFirst(page(['older']))
     await Promise.resolve()
-    expect(mocks.records.mock.calls[1]![1]).toMatchObject({ collectionScope: 'all', engine: ['doubao'] })
+    expect(mocks.records.mock.calls[1]![1]).toMatchObject({ engine: ['doubao'] })
     expect(mocks.records.mock.calls[1]![1]).not.toHaveProperty('snapshotToken')
     expect(list.items.value.map((item) => item.checkId)).toEqual(['doubao'])
   })
 
   it.each([
-    ['种子快照', { snapshotToken: 'seed', collectionScope: 'web', device: 'android' }, { snapshotToken: 'seed' }],
+    ['种子快照', { snapshotToken: 'seed', collectionScope: 'web', device: 'android', provider: 'app_collector' }, { snapshotToken: 'seed' }],
     [
       '父快照',
-      { parentSnapshotToken: 'parent', collectionScope: 'web', device: 'android', citedDomain: 'example.com' },
-      { parentSnapshotToken: 'parent', collectionScope: 'all', citedDomain: 'example.com' },
+      { parentSnapshotToken: 'parent', collectionScope: 'web', captureMode: 'app', citedDomain: 'example.com' },
+      { parentSnapshotToken: 'parent', citedDomain: 'example.com' },
     ],
-  ])('旧链接带%s与非 all 口径、设备时丢弃口径与设备，按快照或全渠道查询', async (_, query, expected) => {
+  ])('旧链接带%s与渠道、设备参数时丢弃这些参数并改写地址，按快照查询', async (_, query, expected) => {
     mocks.route.query = query
     mocks.records.mockResolvedValueOnce(page(['one'], null, 'child'))
     const list = scope.run(useAnswerList)!
     await vi.waitFor(() => expect(list.loaded.value).toBe(true))
     const params = mocks.records.mock.calls[0]![1]
     expect(params).toMatchObject(expected)
-    expect(params).not.toHaveProperty('device')
-    expect(params.collectionScope).not.toBe('web')
-    expect(list.filters.value.collectionScope).not.toBe('web')
-    expect(list.filters.value).not.toHaveProperty('device')
+    expect(mocks.replace).toHaveBeenCalledWith({ query: expected })
+    for (const key of ['collectionScope', 'device', 'provider', 'captureMode']) {
+      expect(params).not.toHaveProperty(key)
+      expect(list.filters.value).not.toHaveProperty(key)
+    }
     expect(mocks.toast).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['种子快照', { snapshotToken: 'v2.old', provider: 'app_collector', engine: 'doubao' }],
+    ['父快照', { parentSnapshotToken: 'v2.old', collectionScope: 'web', engine: 'doubao' }],
+  ])('发布前的旧链接带已过期的%s：按相同筛选重新查询，能正常打开', async (_, query) => {
+    mocks.route.query = query
+    // 夹具对旧快照返回 409，去掉令牌后正常返回；渠道参数即使带上也不影响结果。
+    mocks.records.mockImplementation(async (_siteId: string, params: Record<string, unknown>) => {
+      const search = new URLSearchParams()
+      for (const [key, value] of Object.entries(params))
+        for (const item of [value].flat()) search.append(key, String(item))
+      const result = answerRecords<ReturnType<typeof page> & { error: { code: string } }>(search)
+      if (result.status !== 200)
+        throw new ApiError('快照已过期', result.status, result.body.error.code)
+      return result.body
+    })
+    const list = scope.run(useAnswerList)!
+    await vi.waitFor(() => expect(list.loaded.value).toBe(true))
+    expect(list.error.value).toBe('')
+    expect(list.items.value.length).toBeGreaterThan(0)
+    expect(list.items.value.every((item) => item.engine === 'doubao')).toBe(true)
+    expect(mocks.records).toHaveBeenCalledTimes(2)
+    const retried = mocks.records.mock.calls[1]![1]
+    expect(retried).toMatchObject({ engine: ['doubao'] })
+    for (const key of ['snapshotToken', 'parentSnapshotToken', 'provider', 'collectionScope'])
+      expect(retried).not.toHaveProperty(key)
+    expect(mocks.toast).toHaveBeenCalledWith('原报表快照无法继续使用，已按相同筛选重新查询')
   })
 
   it('直接打开旧报表时按签发口径翻页', async () => {
@@ -115,15 +148,14 @@ describe('全渠道回答记录', () => {
     list.next()
     await vi.waitFor(() => expect(list.pageIndex.value).toBe(1))
     for (const [, params] of mocks.records.mock.calls) {
-      expect(reportParams(params)).toMatchObject({ snapshotToken: 'legacy' })
+      expect(params).toMatchObject({ snapshotToken: 'legacy' })
       for (const key of ['collectionScope', 'from', 'to', 'timeZone'])
-        expect(reportParams(params)).not.toHaveProperty(key)
+        expect(params).not.toHaveProperty(key)
     }
   })
 
   it('从报表收窄平台时承接父窗口并使用子快照翻页', async () => {
     mocks.route.query = {
-      collectionScope: 'all',
       parentSnapshotToken: 'parent',
       citedDomain: 'example.com',
       engine: 'chatgpt',
@@ -135,7 +167,6 @@ describe('全渠道回答记录', () => {
     await vi.waitFor(() => expect(list.loaded.value).toBe(true))
     const first = mocks.records.mock.calls[0]![1]
     expect(first).toMatchObject({
-      collectionScope: 'all',
       parentSnapshotToken: 'parent',
       engine: ['chatgpt'],
     })
@@ -161,8 +192,7 @@ describe('全渠道回答记录', () => {
     const list = scope.run(useAnswerList)!
     await vi.waitFor(() => expect(list.loaded.value).toBe(true))
     const params = mocks.records.mock.calls[0]![1]
-    // 旧链接的 api 口径被忽略，按全渠道查询。
-    expect(params.collectionScope).toBe('all')
+    expect(params).not.toHaveProperty('collectionScope')
     expect(params).not.toHaveProperty('parentSnapshotToken')
     expect(params).not.toHaveProperty('promptId')
     expect(list.selectedCheckId.value).toBe('new-check')

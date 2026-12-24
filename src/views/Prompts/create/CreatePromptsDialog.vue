@@ -37,7 +37,6 @@ import {
   groupKey,
   groupNameFrom,
   pendingGroupNames,
-  scopeTargetLabel,
   type CreationMethod,
   type GroupRef,
 } from './logic'
@@ -83,11 +82,12 @@ const {
   selected,
   tagIds,
   locale,
-  targetKeys,
+  platformKeys,
   targets,
   targetsError,
   existingKeys,
   selectedKeys,
+  domesticIneligibleCount,
   availableCredits,
   quota,
   loading,
@@ -139,14 +139,22 @@ function setAllGroups(name: string) {
     groupName: value || groupNameFrom(item.content),
   }))
 }
-const usableTargetCount = computed(
-  () => targets.value.filter((target) => target.availability === 'available').length,
+const selectedTargets = computed(() =>
+  targets.value.filter((target) => platformKeys.value.includes(target.platformKey)),
 )
 const selectedTargetSummary = computed(() =>
-  targets.value
-    .filter((target) => targetKeys.value.includes(target.targetKey))
-    .map(scopeTargetLabel)
-    .join('、'),
+  selectedTargets.value.map((target) => target.displayName).join('、'),
+)
+/** 所选平台里含可用的国内平台：不采国内的条数说明与「先采一部分」只在此时有意义。 */
+const includesDomestic = computed(() =>
+  selectedTargets.value.some((target) => target.group === 'domestic' && target.available),
+)
+/** 首轮有国内平台的检测：至少一条提问可以采集国内平台。 */
+const hasDomesticChecks = computed(
+  () => includesDomestic.value && domesticIneligibleCount.value < selected.value.length,
+)
+const unavailableNames = computed(() =>
+  selectedTargets.value.filter((target) => !target.available).map((target) => target.displayName),
 )
 // 平台默认全选并折叠；读取失败、没有可用平台或一个都没选时直接展开。
 const showTargetPicker = computed(
@@ -154,7 +162,7 @@ const showTargetPicker = computed(
     targetsExpanded.value ||
     !!targetsError.value ||
     !targets.value.length ||
-    !targetKeys.value.length,
+    !platformKeys.value.length,
 )
 // 「请先添加」由禁用的创建按钮表达，不再在底部重复。
 const visibleBlockers = computed(() =>
@@ -162,20 +170,6 @@ const visibleBlockers = computed(() =>
     ? localBlockers.value
     : localBlockers.value.filter((text) => !text.startsWith('请先添加')),
 )
-// 手机 App 与网页端的检测不计入本次预估（各自另计），平台数只算 API。
-const selectedAppCount = computed(
-  () =>
-    targets.value.filter(
-      (target) => target.channel === 'app' && targetKeys.value.includes(target.targetKey),
-    ).length,
-)
-const selectedWebCount = computed(
-  () =>
-    targets.value.filter(
-      (target) => target.channel === 'web' && targetKeys.value.includes(target.targetKey),
-    ).length,
-)
-
 function addPicks(items: CandidatePick[]) {
   const skipped = creation.addPicks(items)
   const added = items.length - skipped
@@ -304,6 +298,7 @@ function close() {
             :locale="locale"
             :groups="groups"
             :existing-keys="existingKeys"
+            :targets="selectedTargets"
           />
           <div v-if="selected.length" class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
             <div class="flex items-center gap-2">
@@ -365,7 +360,7 @@ function close() {
             >
               <span class="shrink-0 font-medium">AI 平台</span>
               <span class="shrink-0 tabular-nums text-muted-foreground"
-                >{{ targetKeys.length }}/{{ usableTargetCount }}</span
+                >{{ platformKeys.length }}/{{ targets.length }}</span
               >
               <span class="min-w-0 flex-1 truncate text-muted-foreground">{{
                 selectedTargetSummary
@@ -376,7 +371,7 @@ function close() {
             </button>
             <TargetScopePicker
               v-else
-              v-model="targetKeys"
+              v-model="platformKeys"
               :targets="targets"
               :error="targetsError"
               hint=""
@@ -392,9 +387,10 @@ function close() {
           :loading="estimateLoading"
           :error="estimateError"
           :selected-count="selected.length"
-          :target-count="targetKeys.length - selectedAppCount - selectedWebCount"
-          :has-app="selectedAppCount > 0"
-          :has-web="selectedWebCount > 0"
+          :target-count="platformKeys.length"
+          :ineligible-count="includesDomestic ? domesticIneligibleCount : 0"
+          :has-domestic-checks="hasDomesticChecks"
+          :unavailable-names="unavailableNames"
           :local-blockers="visibleBlockers"
           :quota-over="quota?.over ?? 0"
         />

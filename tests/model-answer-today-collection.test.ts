@@ -3,24 +3,25 @@ import { resolve } from 'node:path'
 import { createSSRApp, effectScope, h, nextTick, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it, vi } from 'vitest'
-import type { Schema } from '@/types'
+import type { CollectionCoverage } from '@/api/collection'
+import { withModelGroups } from '@/api/platformContract'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import TaskStatusBar from '@/views/ModelAnswer/components/TaskStatusBar.vue'
 import type { TaskStatusCounts } from '@/views/ModelAnswer/useTaskStatus'
 import {
   coverageConclusion,
+  missingHint,
+  missingReasonLabel,
   TODAY_COLLECTION_RECHECK_MS,
-  todayRunCreditInsufficient,
   useTodayCollection,
   type CoverageConclusion,
   type CoverageFetcher,
 } from '@/views/ModelAnswer/useTodayCollection'
+import { answerCoverage } from './answer-records-fixture.mjs'
 
-type CoverageView = Schema<'CollectionCoverageView'>
-type SlotStatus = Schema<'CollectionCoverageSlotStatus'>
-type Counts = Schema<'CollectionCoverageCounts'>
-type ApiView = NonNullable<CoverageView['api']>
-type AppPlatform = NonNullable<CoverageView['app']>['platforms'][number]
+type Platform = CollectionCoverage['platforms'][number]
+type Counts = Platform['counts']
+type Missing = Platform['missing'][number]
 
 const flush = async () => {
   for (let index = 0; index < 5; index++) await Promise.resolve()
@@ -39,42 +40,36 @@ function counts(overrides: Partial<Record<keyof Counts, number>> = {}): Counts {
   }
 }
 
-function apiView(overrides: Partial<ApiView> = {}): ApiView {
+function platform(overrides: Partial<Platform> = {}): Platform {
   return {
-    counts: counts({ expected: 4, succeeded: 4 }),
-    estimatedBackfillCredits: null,
-    localDate: '2026-12-12',
-    missing: [],
-    slot: { status: 'completed', code: null },
-    state: 'active',
-    timeZone: 'Asia/Shanghai',
-    ...overrides,
-  }
-}
-
-function platform(overrides: Partial<AppPlatform> = {}): AppPlatform {
-  return {
-    counts: counts({ expected: 2, succeeded: 2 }),
-    cycleEndsAt: null,
+    platformKey: 'doubao',
+    group: 'domestic',
+    available: true,
     cycleStartsAt: null,
-    engine: 'doubao',
+    cycleEndsAt: null,
+    counts: counts({ expected: 2, succeeded: 2 }),
     excludedPrompts: [],
-    lastCycleNotCollected: 0,
     missing: [],
     ...overrides,
   }
 }
 
-function view(api: ApiView | null, platforms: AppPlatform[] | null = null): CoverageView {
+function missing(reasonCode: string | null, status: Missing['status'] = 'failed'): Missing {
+  return { promptId: '00000000-0000-0000-0000-000000000001', status, reasonCode }
+}
+
+function view(
+  platforms: Platform[],
+  state: CollectionCoverage['state'] = 'active',
+): CollectionCoverage {
   return {
     generatedAt: '2026-12-12T02:00:00Z',
-    api,
-    app: platforms === null ? null : { estimatedBackfillCredits: null, platforms },
+    state,
+    localDate: '2026-12-12',
+    timeZone: 'Asia/Shanghai',
+    estimatedBackfillCredits: null,
+    platforms,
   }
-}
-
-function coverage(status: SlotStatus | null, code: string | null = null): CoverageView {
-  return view(status === null ? null : apiView({ slot: { status, code } }))
 }
 
 function setup(fetcher: CoverageFetcher) {
@@ -99,122 +94,160 @@ function setup(fetcher: CoverageFetcher) {
   }
 }
 
-const noCredit = () => coverage('skipped', 'CREDIT_INSUFFICIENT')
+const completed = () => view([platform()])
+const noCredit = () =>
+  view([
+    platform({
+      counts: counts({ expected: 2, notGenerated: 2 }),
+      missing: [missing('NOT_COLLECTED_CREDIT', 'not_generated')],
+    }),
+  ])
+const kindOf = (coverage: CollectionCoverage) => coverageConclusion(coverage)?.kind ?? null
 
 describe('今日采集结论', () => {
-  const missingItem = (status: 'failed' | 'not_generated', reasonCode: string | null) => ({
-    device: null,
-    engine: 'chatgpt',
-    promptId: '00000000-0000-0000-0000-000000000001',
-    provider: 'cloro',
-    reasonCode,
-    status,
-    targetKey: 'cloro:chatgpt',
-  })
-  const appMissing = (reasonCode: string | null) => ({
-    promptId: '00000000-0000-0000-0000-000000000002',
-    reasonCode,
-    status: 'not_generated' as const,
-  })
-
   it('未请求或请求失败（null）不给结论', () => {
     expect(coverageConclusion(null)).toBeNull()
     expect(coverageConclusion(undefined)).toBeNull()
   })
 
-  it('积分不足：主时隙整轮跳过，或 API / App 缺失原因码含 CREDIT_INSUFFICIENT；优先于其他结论', () => {
-    expect(coverageConclusion(coverage('skipped', 'CREDIT_INSUFFICIENT'))).toEqual({
-      kind: 'credit',
+  it('七条结论按顺序判定：前面的条件成立时不看后面的', () => {
+    const credit = missing('NOT_COLLECTED_CREDIT', 'not_generated')
+    // 从七个条件全部成立开始，逐个去掉最靠前的一个。
+    const all = counts({
+      expected: 9,
+      succeeded: 1,
+      failed: 2,
+      notGenerated: 2,
+      notYetScheduled: 2,
+      inProgress: 2,
     })
-    const apiMissing = apiView({
-      counts: counts({ expected: 4, succeeded: 2, notGenerated: 2 }),
-      missing: [missingItem('not_generated', 'CREDIT_INSUFFICIENT')],
-    })
-    expect(coverageConclusion(view(apiMissing))).toEqual({ kind: 'credit' })
-    const appOnly = platform({
-      counts: counts({ expected: 2, notGenerated: 2 }),
-      missing: [appMissing('CREDIT_INSUFFICIENT')],
-    })
-    expect(coverageConclusion(view(null, [appOnly]))).toEqual({ kind: 'credit' })
-    // 监控未开启但 App 缺失因积分不足：仍判积分不足。
-    expect(
-      coverageConclusion(view(apiView({ state: 'not_started', counts: counts() }), [appOnly])),
-    ).toEqual({ kind: 'credit' })
+    expect(kindOf(view([platform({ counts: all, missing: [credit] })], 'not_started'))).toBe(
+      'credit',
+    )
+    expect(kindOf(view([platform({ counts: counts() })], 'not_started'))).toBe('not_started')
+    expect(kindOf(view([platform({ counts: counts() })]))).toBe('no_platforms')
+    expect(kindOf(view([platform({ counts: all })]))).toBe('missing')
+    expect(kindOf(view([platform({ counts: { ...all, failed: 0, notGenerated: 0 } })]))).toBe(
+      'waiting',
+    )
+    const running = { ...all, failed: 0, notGenerated: 0, notYetScheduled: 0 }
+    expect(coverageConclusion(view([platform({ counts: running })]))).toBeNull()
+    expect(kindOf(view([platform({ counts: { ...running, inProgress: 0 } })]))).toBe('done')
   })
 
-  it('监控未开启：API not_started 且没有 App 平台', () => {
-    const notStarted = apiView({
-      state: 'not_started',
-      counts: counts(),
-      slot: { status: 'not_generated', code: null },
+  it('已暂停的品牌显示「监控已暂停」，优先于其他结论，不提示联系管理员', async () => {
+    const credit = missing('NOT_COLLECTED_CREDIT', 'not_generated')
+    for (const platforms of [[], [platform()], [platform({ missing: [credit] })]])
+      expect(coverageConclusion(view(platforms, 'paused'))).toEqual({ kind: 'paused' })
+    const source = readFileSync(
+      resolve(__dirname, '../src/views/ModelAnswer/components/TaskStatusBar.vue'),
+      'utf8',
+    )
+    const hint = /case 'paused':[\s\S]*?hint: '([^']+)'/.exec(source)![1]!
+    expect(hint).toContain('已暂停')
+    expect(hint).not.toContain('管理员')
+  })
+
+  it('积分不足只认 NOT_COLLECTED_CREDIT（含只有部分组合没采），其他或未知原因码不当成积分不足', () => {
+    const partial = platform({
+      counts: counts({ expected: 5, succeeded: 4, notGenerated: 1 }),
+      missing: [missing('NOT_COLLECTED_CREDIT', 'not_generated')],
     })
-    expect(coverageConclusion(view(notStarted))).toEqual({ kind: 'not_started' })
-    expect(coverageConclusion(view(notStarted, []))).toEqual({ kind: 'not_started' })
-    // 有 App 平台时按计数判定，不显示「监控未开启」。
-    expect(coverageConclusion(view(notStarted, [platform()]))).toEqual({ kind: 'done' })
+    expect(coverageConclusion(view([platform(), partial]))).toEqual({ kind: 'credit' })
+    for (const code of ['NOT_COLLECTED_CITATIONS', 'SOME_NEW_CODE', 'CLORO_TIMEOUT', null]) {
+      const row = platform({
+        counts: counts({ expected: 2, succeeded: 1, failed: 1 }),
+        missing: [missing(code)],
+      })
+      expect(kindOf(view([row])), String(code)).toBe('missing')
+    }
   })
 
-  it('暂无可采集的模型：API 与 App 的应采合计为 0', () => {
-    expect(coverageConclusion(view(null))).toEqual({ kind: 'no_models' })
-    expect(coverageConclusion(view(apiView({ counts: counts() })))).toEqual({ kind: 'no_models' })
-    expect(
-      coverageConclusion(view(apiView({ counts: counts() }), [platform({ counts: counts() })])),
-    ).toEqual({ kind: 'no_models' })
-    // 接口把 int32 序列化为字符串时同样相加。
-    const stringly = { ...counts(), expected: '0' } as unknown as Counts
-    expect(coverageConclusion(view(apiView({ counts: stringly })))).toEqual({ kind: 'no_models' })
+  it('只有网页端为主的平台时按应采数判断，不误报「监控未开启」', () => {
+    const ernie = platform({ platformKey: 'ernie', counts: counts({ expected: 3, succeeded: 3 }) })
+    for (const state of ['active', 'not_started'] as const)
+      expect(coverageConclusion(view([ernie], state)), state).toEqual({ kind: 'done' })
+    expect(coverageConclusion(view([], 'not_started'))).toEqual({ kind: 'not_started' })
   })
 
-  it('有缺失：失败 + 未生成合计（API 与 App 相加），优先于等待', () => {
-    const api = apiView({
-      counts: counts({ expected: 6, succeeded: 2, failed: 1, notGenerated: 1, notYetScheduled: 2 }),
+  it('暂无可采集的平台：没有平台或应采合计为 0（计数可能以字符串返回）', () => {
+    expect(coverageConclusion(view([]))).toEqual({ kind: 'no_platforms' })
+    const stringly = { ...counts(), expected: '0' } as Counts
+    expect(coverageConclusion(view([platform({ counts: stringly, available: false })]))).toEqual({
+      kind: 'no_platforms',
+    })
+  })
+
+  it('有缺失：各平台的失败与未生成相加，原因按文案合并、最多三种，其余归入「其他」', () => {
+    const domestic = platform({
+      counts: { ...counts({ expected: 9, notYetScheduled: 1, notGenerated: 2 }), failed: '6' },
       missing: [
-        missingItem('failed', 'CLORO_TIMEOUT'),
-        missingItem('not_generated', 'NOT_IN_SLOT'),
+        ...Array.from({ length: 3 }, () => missing('NOT_COLLECTED_CITATIONS')),
+        missing('NOT_COLLECTED_BINDING'),
+        missing('NOT_COLLECTED_CAPACITY'),
+        missing('NOT_COLLECTED_FAILED'),
+        missing('NOT_COLLECTED_PLATFORM', 'not_generated'),
+        missing(null, 'not_generated'),
       ],
     })
-    const app = platform({
-      counts: { ...counts({ expected: 3, succeeded: 1 }), failed: '2' } as unknown as Counts,
-      missing: [appMissing('APP_NOT_COLLECTED_TIMEOUT'), appMissing(null)],
+    const global = platform({
+      platformKey: 'chatgpt',
+      group: 'international',
+      counts: counts({ expected: 1, failed: 1 }),
+      missing: [missing('SOME_NEW_CODE')],
     })
-    expect(coverageConclusion(view(api, [app]))).toEqual({ kind: 'missing', count: 4 })
+    const conclusion = coverageConclusion(view([domestic, global]))
+    expect(conclusion).toEqual({
+      kind: 'missing',
+      count: 9,
+      reasons: [
+        { label: '未获取到足够的引用来源', count: 3 },
+        { label: '该平台暂不可用', count: 2 },
+        { label: '未采到', count: 2 },
+        { label: '其他', count: 2 },
+      ],
+    })
   })
 
-  it('等待下一轮：只剩未到采集时间的组合', () => {
-    const api = apiView({ counts: counts({ expected: 4, succeeded: 1, notYetScheduled: 3 }) })
-    expect(coverageConclusion(view(api, [platform()]))).toEqual({ kind: 'waiting' })
-    expect(
-      coverageConclusion(
-        view(null, [platform({ counts: counts({ expected: 2, notYetScheduled: 2 }) })]),
-      ),
-    ).toEqual({ kind: 'waiting' })
+  it('原因说明：中性文案，未知码显示「未采到」，不显示原码', () => {
+    expect(missingHint([{ label: '未获取到足够的引用来源', count: 3 }])).toBe(
+      '未获取到足够的引用来源 3 项。未采到的不扣积分，下一轮会继续采集。',
+    )
+    expect(missingHint([])).toBe('未采到的不扣积分，下一轮会继续采集。')
+    expect(missingReasonLabel('NOT_COLLECTED_CITATIONS')).toBe('未获取到足够的引用来源')
+    for (const code of ['SOME_NEW_CODE', '', null, undefined])
+      expect(missingReasonLabel(code)).toBe('未采到')
+    for (const code of ['CITATIONS', 'CAPACITY', 'BINDING', 'PLATFORM', 'FAILED'])
+      expect(missingReasonLabel(`NOT_COLLECTED_${code}`)).not.toMatch(/App|网页|接口|渠道|未采到/)
   })
 
-  it('已完成：应采全部已采；仍有进行中的组合时不判定完成', () => {
-    expect(coverageConclusion(coverage('completed'))).toEqual({ kind: 'done' })
-    expect(coverageConclusion(view(apiView(), [platform()]))).toEqual({ kind: 'done' })
-    expect(coverageConclusion(view(null, [platform()]))).toEqual({ kind: 'done' })
-    // 其他跳过原因不算积分不足：按计数判定。
-    expect(coverageConclusion(coverage('skipped', 'CLORO_KEY_POOL_EXHAUSTED'))).toEqual({
-      kind: 'done',
+  it('冒烟夹具的每个场景得到对应的结论', () => {
+    const fixture = (scenario?: string) => {
+      const body = answerCoverage(scenario)
+      return coverageConclusion({ ...body, platforms: withModelGroups(body.platforms) })
+    }
+    for (const kind of [
+      'paused',
+      'credit',
+      'not_started',
+      'no_platforms',
+      'missing',
+      'waiting',
+      'done',
+    ])
+      expect(fixture(kind)?.kind, kind).toBe(kind)
+    expect(fixture('running')).toBeNull()
+    expect(fixture()).toEqual({ kind: 'done' })
+    expect(fixture('missing')).toMatchObject({
+      count: 6,
+      reasons: [{ label: '未获取到足够的引用来源', count: 3 }, {}, {}, { label: '其他' }],
     })
-    const running = apiView({ counts: counts({ expected: 4, succeeded: 3, inProgress: 1 }) })
-    expect(coverageConclusion(view(running))).toBeNull()
   })
 })
 
-describe('今日积分不足判定', () => {
-  it('只有当天 12:01 主时隙因 CREDIT_INSUFFICIENT 跳过才算积分不足', () => {
-    expect(todayRunCreditInsufficient(noCredit())).toBe(true)
-    expect(todayRunCreditInsufficient(coverage('skipped', 'CLORO_KEY_POOL_EXHAUSTED'))).toBe(false)
-    for (const status of ['not_generated', 'pending', 'completed', 'skipped'] as const)
-      expect(todayRunCreditInsufficient(coverage(status)), status).toBe(false)
-    expect(todayRunCreditInsufficient(coverage(null))).toBe(false)
-    expect(todayRunCreditInsufficient(null)).toBe(false)
-  })
-
+describe('今日采集的请求时机', () => {
   it('活跃时不请求；空闲时请求，持续空闲 5 分钟内不重复，活跃转空闲立即复查', async () => {
-    const responses = [coverage('completed'), noCredit(), noCredit()]
+    const responses = [completed(), noCredit(), noCredit()]
     const h = setup(() => Promise.resolve(responses.shift()!))
     h.today.observe(true)
     expect(h.api).not.toHaveBeenCalled()
@@ -238,7 +271,7 @@ describe('今日积分不足判定', () => {
   })
 
   it('刷新按钮立即复查，不受空闲节流限制', async () => {
-    const responses = [noCredit(), coverage('completed')]
+    const responses = [noCredit(), completed()]
     const h = setup(() => Promise.resolve(responses.shift()!))
     h.today.observe(false)
     await flush()
@@ -251,7 +284,7 @@ describe('今日积分不足判定', () => {
   })
 
   it('失败时结论为 null（不判定完成）；切换品牌清空结果并丢弃迟到响应', async () => {
-    let resolveLate: (view: CoverageView) => void = () => {}
+    let resolveLate: (view: CollectionCoverage) => void = () => {}
     const h = setup(() => Promise.resolve(noCredit()))
     h.today.observe(false)
     await flush()
@@ -311,10 +344,11 @@ describe('状态条结论标签', () => {
   }
 
   const cases: [CoverageConclusion, string, string, string][] = [
+    [{ kind: 'paused' }, 'paused', '监控已暂停', 'bg-muted'],
     [{ kind: 'credit' }, 'credit', '积分不足，影响数据采集', 'bg-rose-50'],
     [{ kind: 'not_started' }, 'not_started', '监控未开启', 'bg-muted'],
-    [{ kind: 'no_models' }, 'no_models', '暂无可采集的模型', 'bg-muted'],
-    [{ kind: 'missing', count: 7 }, 'missing', '今日有 7 项未采到', 'bg-amber-50'],
+    [{ kind: 'no_platforms' }, 'no_platforms', '暂无可采集的平台', 'bg-muted'],
+    [{ kind: 'missing', count: 7, reasons: [] }, 'missing', '今日有 7 项未采到', 'bg-amber-50'],
     [{ kind: 'waiting' }, 'waiting', '等待下一轮采集', 'bg-muted'],
     [{ kind: 'done' }, 'done', '今日任务采集已完成', 'bg-emerald-50'],
   ]
@@ -355,10 +389,11 @@ describe('状态条结论标签', () => {
     )
     for (const text of [
       '还没有开启每日监控，可到「提问」页开启。',
-      '当前没有可用的采集模型，请联系管理员。',
-      '可在提问页的采集完成度里查看并补采。',
+      '当前没有可采集的平台，请联系管理员。',
+      'missingHint(c.reasons)',
       '下一轮采集会按计划自动开始。',
     ])
       expect(source, text).toContain(text)
+    expect(source).not.toContain('采集完成度里查看并补采')
   })
 })
