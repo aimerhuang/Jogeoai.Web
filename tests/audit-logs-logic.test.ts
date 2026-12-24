@@ -49,8 +49,8 @@ const row = (overrides: Partial<AuditLog> = {}): AuditLog => ({
 })
 
 describe('中文名', () => {
-  it('18 个动作与 11 种目标类型有中文名，未知值显示原文', () => {
-    expect(ACTION_OPTIONS).toHaveLength(18)
+  it('20 个动作与 12 种目标类型有中文名，未知值显示原文', () => {
+    expect(ACTION_OPTIONS).toHaveLength(20)
     // 国内平台主备渠道与切换时刻（迁移 093）；历史动作名不变，目标类型未知时显示原文。
     expect(actionLabel('collection_route.set')).toBe('主备渠道修改')
     expect(actionLabel('collection_route_settings.set')).toBe('切换时刻修改')
@@ -68,7 +68,11 @@ describe('中文名', () => {
       value: 'collection.model_backfill_today',
       label: '模型补采今日',
     })
-    expect(TARGET_TYPE_OPTIONS).toHaveLength(11)
+    expect(TARGET_TYPE_OPTIONS).toHaveLength(12)
+    // 后台「系统告警」（迁移 095）。
+    expect(actionLabel('system_alert.resolve')).toBe('处理系统告警')
+    expect(actionLabel('system_alert.reopen')).toBe('重新打开系统告警')
+    expect(targetTypeLabel('system_alert')).toBe('系统告警')
     // 跨租户只读视角：目标类型 impersonation 显示「只读视角」，进入（含续期）与退出各一个动作。
     expect(targetTypeLabel('impersonation')).toBe('只读视角')
     expect(actionLabel('impersonation.view_start')).toBe('进入只读视角')

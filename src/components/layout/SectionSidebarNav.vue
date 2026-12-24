@@ -2,6 +2,7 @@
 import { ArrowLeft } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { formatNumber } from '@/utils/format'
+import { badgeToneClass, SECTION_BADGE_LABELS, type SectionBadge } from './sectionBadge'
 
 defineProps<{
   title: string
@@ -13,11 +14,11 @@ defineProps<{
       title: string
       path: string
       icon: Component
-      badge?: 'brands' | 'members'
+      badge?: SectionBadge
       placeholder?: boolean
     }[]
   }[]
-  badgeValue?: (badge: 'brands' | 'members') => number | undefined
+  badgeValue?: (badge: SectionBadge) => number | undefined
 }>()
 </script>
 
@@ -48,9 +49,10 @@ defineProps<{
             <span class="flex-1 truncate">{{ item.title }}</span>
             <span
               v-if="item.badge && badgeValue?.(item.badge) !== undefined"
-              class="inline-flex min-w-5 items-center justify-center rounded-full bg-primary-soft px-1.5 text-xs font-medium tabular-nums text-primary"
+              class="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-medium tabular-nums"
+              :class="badgeToneClass(item.badge === 'alerts')"
             >
-              <span class="sr-only">{{ item.badge === 'brands' ? '品牌数 ' : '成员数 ' }}</span
+              <span class="sr-only">{{ SECTION_BADGE_LABELS[item.badge] }} </span
               >{{ formatNumber(badgeValue?.(item.badge)) }}
             </span>
             <span v-if="item.placeholder" class="text-xs text-muted-foreground">即将上线</span>

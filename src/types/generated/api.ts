@@ -9254,6 +9254,267 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/system-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按最近发生时间倒序分页查询；各筛选条件可单独或组合使用，翻页使用上一页返回的 nextCursor。翻页期间再次发生的告警会移到最前，后续页可能不再出现，刷新即可。
+         *     参数不合法返回 400：INVALID_FILTER、INVALID_LIMIT、INVALID_CURSOR。
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 上一页返回的游标。 */
+                    cursor?: string;
+                    /** @description 每页数量，1–100，默认 50。 */
+                    limit?: number | string;
+                    /** @description 级别：error（错误）或 warning（警告）。 */
+                    severity?: string;
+                    /** @description 来源：api（接口请求）或 analysis（回答分析）。 */
+                    source?: string;
+                    /** @description 状态：open（未处理）或 resolved（已处理）。 */
+                    status?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SystemAlertPage"];
+                        "text/json": components["schemas"]["SystemAlertPage"];
+                        "text/plain": components["schemas"]["SystemAlertPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/system-alerts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 标记已处理或重新打开，返回修改后的告警。状态没有变化时原样返回；每次实际变化写一条后台审计（system_alert.resolve / system_alert.reopen）。
+         *     已处理的告警再次发生时会自动变回未处理。错误：400 INVALID_ALERT_STATUS、400 INVALID_REASON（说明超过 500 字符）、404 SYSTEM_ALERT_NOT_FOUND。
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description 告警标识。 */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description 取消令牌。 */
+            requestBody?: {
+                content: {
+                    "application/*+json": null | components["schemas"]["SystemAlertStatusRequest"];
+                    "application/json": null | components["schemas"]["SystemAlertStatusRequest"];
+                    "text/json": null | components["schemas"]["SystemAlertStatusRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SystemAlertView"];
+                        "text/json": components["schemas"]["SystemAlertView"];
+                        "text/plain": components["schemas"]["SystemAlertView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/admin/system-alerts/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 未处理告警的数量，用于后台角标。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SystemAlertSummary"];
+                        "text/json": components["schemas"]["SystemAlertSummary"];
+                        "text/plain": components["schemas"]["SystemAlertSummary"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/system-settings/monitoring-round-times": {
         parameters: {
             query?: never;
@@ -44219,6 +44480,99 @@ export interface components {
             scenario?: null | string;
             /** @description 问题标签。 */
             tags: string[];
+        };
+        /** @description 系统告警分页，按最近发生时间倒序。 */
+        SystemAlertPage: {
+            /** @description 本页告警。 */
+            items: components["schemas"]["SystemAlertView"][];
+            /** @description 下一页游标；没有更多时为空。 */
+            nextCursor: null | string;
+        };
+        /** @description 修改告警状态的请求。 */
+        SystemAlertStatusRequest: {
+            /** @description 处理说明，可空，最多 500 字符。 */
+            note?: null | string;
+            /** @description 目标状态：resolved（已处理）或 open（重新打开）。 */
+            status: null | string;
+        };
+        /** @description 未处理告警的数量，用于后台角标。 */
+        SystemAlertSummary: {
+            /**
+             * Format: int64
+             * @description 未处理的告警条数（同类合并后）。
+             */
+            openCount: number | string;
+            /**
+             * Format: int64
+             * @description 其中级别为错误的条数。
+             */
+            openErrorCount: number | string;
+        };
+        /** @description 一条系统告警。 */
+        SystemAlertView: {
+            /** @description 错误码；接口没有返回业务错误码时为 HTTP_ 加状态码。 */
+            code: string;
+            /** @description 未捕获异常的类型名；没有时为空。 */
+            exceptionType: null | string;
+            /**
+             * Format: date-time
+             * @description 首次发生时间（UTC）。
+             */
+            firstSeenAt: string;
+            /** @description 请求方法；仅接口告警有值。 */
+            httpMethod: null | string;
+            /**
+             * Format: int32
+             * @description 响应状态码；仅接口告警有值。
+             */
+            httpStatus: null | number | string;
+            /**
+             * Format: uuid
+             * @description 告警标识。
+             */
+            id: string;
+            /**
+             * Format: date-time
+             * @description 最近发生时间（UTC）。
+             */
+            lastSeenAt: string;
+            /**
+             * Format: uuid
+             * @description 最近一次受影响的品牌；未知时为空。
+             */
+            lastSiteId: null | string;
+            /** @description 最近一次受影响的品牌名称；未知或已删除时为空。 */
+            lastSiteName: null | string;
+            /**
+             * Format: uuid
+             * @description 最近一次受影响的团队；未知时为空。
+             */
+            lastTenantId: null | string;
+            /** @description 最近一次受影响的团队名称；未知或已删除时为空。 */
+            lastTenantName: null | string;
+            /** @description 错误说明；没有时为空。 */
+            message: null | string;
+            /**
+             * Format: int64
+             * @description 累计发生次数。
+             */
+            occurrences: number | string;
+            /** @description 最近一次处理说明。 */
+            resolutionNote: null | string;
+            /**
+             * Format: date-time
+             * @description 最近一次标记已处理的时间；重新打开后保留。
+             */
+            resolvedAt: null | string;
+            resolvedBy: null | components["schemas"]["AdminAuditActorView"];
+            /** @description 路由模板，不含真实标识与查询参数；仅接口告警有值。 */
+            route: null | string;
+            /** @description 级别：error（错误）或 warning（警告）。 */
+            severity: string;
+            /** @description 来源：api（接口请求）或 analysis（回答分析）。 */
+            source: string;
+            /** @description 状态：open（未处理）或 resolved（已处理）。 */
+            status: string;
         };
         /** @description 标签局部更新。 */
         TagPatch: {

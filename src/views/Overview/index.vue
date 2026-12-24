@@ -114,7 +114,6 @@ const source = (resource: OptionResource) => ({
       <QualityNotice
         :meta="current.meta"
         :quality="current.quality"
-        :previous-error="main.data.value?.previousError ?? ''"
         :groups-skipped="main.data.value?.groupsSkipped ?? false"
       />
       <KpiCards

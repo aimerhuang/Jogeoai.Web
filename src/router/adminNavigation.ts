@@ -1,5 +1,6 @@
 import {
   Activity,
+  BellRing,
   Building2,
   Cpu,
   CreditCard,
@@ -43,6 +44,13 @@ export const adminNavigation = [
       { name: 'AdminTenants', path: '/admin/tenants', title: '租户管理', icon: Building2 },
       { name: 'AdminSites', path: '/admin/sites', title: '品牌目录', icon: Store },
       { name: 'AdminMonitoring', path: '/admin/monitoring', title: '任务监控', icon: Activity },
+      {
+        name: 'AdminSystemAlerts',
+        path: '/admin/alerts',
+        title: '系统告警',
+        icon: BellRing,
+        badge: 'alerts' as const,
+      },
       {
         name: 'AdminCitationDomains',
         path: '/admin/citation-domains',

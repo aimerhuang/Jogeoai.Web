@@ -475,6 +475,7 @@ const AUDIT_TARGET_TYPES = [
   'impersonation',
   'plan',
   'plan_code',
+  'system_alert',
 ]
 const aid = (n) => `a0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const AUDIT_ACTORS = [

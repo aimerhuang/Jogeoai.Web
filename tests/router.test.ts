@@ -724,6 +724,7 @@ describe('跨租户只读视角路由', () => {
     '/admin/plan-codes',
     '/admin/rankings',
     '/admin/monitoring',
+    '/admin/alerts',
     '/admin/login-providers',
     '/team/brands/new',
     '/free-check',

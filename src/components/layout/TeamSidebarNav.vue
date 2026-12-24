@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import SectionSidebarNav from './SectionSidebarNav.vue'
+import type { SectionBadge } from './sectionBadge'
 import { TEAM_BACK_TITLE, TEAM_ENTRY_FALLBACK, teamNavigation } from '@/router/teamNavigation'
 import { useAppStore } from '@/stores/app'
 import { useBrandStore } from '@/stores/brand'
@@ -22,7 +23,7 @@ const memberCount = computed(() => {
   const current = subscription.current?.usage.members.current
   return current === undefined || current === null ? undefined : Number(current)
 })
-function badgeValue(badge: 'brands' | 'members' | undefined): number | undefined {
+function badgeValue(badge: SectionBadge): number | undefined {
   if (badge === 'brands') return brandCount.value
   if (badge === 'members') return memberCount.value
   return undefined

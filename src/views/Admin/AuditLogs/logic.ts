@@ -43,6 +43,9 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   'auth_provider.google.update': '谷歌登录配置',
   // 后台「系统设置」的每日监控时刻（迁移 087）：目标 feature_flag / monitoring_round_times；before 旧 mainLocalTime，after 新 mainLocalTime 加对齐计数。
   'monitoring_round_times.update': '每日监控时刻',
+  // 后台「系统告警」（迁移 095）：处理说明记在原因里；before / after 为状态、错误码与次数。
+  'system_alert.resolve': '处理系统告警',
+  'system_alert.reopen': '重新打开系统告警',
 }
 export const TARGET_TYPE_LABELS: Readonly<Record<string, string>> = {
   user: '用户',
@@ -56,6 +59,7 @@ export const TARGET_TYPE_LABELS: Readonly<Record<string, string>> = {
   plan_code: '卡密',
   collector: '采集',
   citation_domain: '来源域名',
+  system_alert: '系统告警',
 }
 export const ACTION_OPTIONS = Object.entries(ACTION_LABELS).map(([value, label]) => ({
   value,

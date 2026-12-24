@@ -34,9 +34,12 @@ describe('navigation', () => {
       expect(item.path.startsWith('/')).toBe(true)
     }
   })
-  it('只有用户提问显示角标；团队管理已启用，主导航不再有占位项', () => {
+  it('用户提问与后台管理显示角标；团队管理已启用，主导航不再有占位项', () => {
     const items = navigation.flatMap((group) => group.items)
-    expect(items.filter((item) => item.badge).map((item) => item.name)).toEqual(['Prompts'])
+    expect(items.filter((item) => item.badge).map((item) => [item.name, item.badge])).toEqual([
+      ['Prompts', 'enabledPrompts'],
+      ['Admin', 'systemAlerts'],
+    ])
     expect(items.filter((item) => item.disabled)).toEqual([])
     expect(items.find((item) => item.name === 'Team')).toMatchObject({ path: '/team' })
   })
@@ -103,7 +106,6 @@ describe('role helpers', () => {
     expect(avatarInitial('', '')).toBe('?')
   })
 })
-
 
 describe('免费体检公开入口', () => {
   const router = createRouter({ history: createMemoryHistory(), routes })

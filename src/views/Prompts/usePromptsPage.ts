@@ -376,14 +376,11 @@ export function usePromptsPage() {
         },
         signal,
       )
-      return { current: now.map, snapshotToken, previous: before.map, previousError: '' }
+      return { current: now.map, snapshotToken, previous: before.map }
     } catch (failure) {
-      return {
-        current: now.map,
-        snapshotToken,
-        previous: null,
-        previousError: errorMessage(failure),
-      }
+      // 上期失败只影响趋势（显示为空），不提示用户。
+      if (!signal.aborted) console.warn('[提问管理] 上一周期数据加载失败', failure)
+      return { current: now.map, snapshotToken, previous: null }
     }
   })
   const currentPerformance = computed<PerformanceMap>(

@@ -65,6 +65,7 @@ import {
 } from './google-login-fixture.mjs'
 import { handleAdminView } from './admin-view-fixture.mjs'
 import { handleSystemSettings } from './system-settings-fixture.mjs'
+import { handleSystemAlerts } from './system-alerts-fixture.mjs'
 
 const PORT = Number(process.env.SMOKE_PORT) || 5271
 const MONITORING_UNAVAILABLE = process.env.PROMPT_WIZARD_FIXTURE_MONITORING_UNAVAILABLE === '1'
@@ -1142,6 +1143,12 @@ const server = createServer(async (request, response) => {
     userId: user.userId,
   })
   if (adminCitationDomains) return send(adminCitationDomains.status, adminCitationDomains.body)
+  // 后台系统告警夹具（tests/system-alerts-fixture.mjs）：/admin/system-alerts 下 3 个接口，需 SUBSCRIPTION_FIXTURE_ADMIN=1；
+  // SYSTEM_ALERTS_FIXTURE_UNMIGRATED=1 模拟未迁移。
+  const systemAlerts = handleSystemAlerts(request.method, path, url, body, {
+    isAdmin: SUBSCRIPTION_ADMIN,
+  })
+  if (systemAlerts) return send(systemAlerts.status, systemAlerts.body)
   const subscriptionResult = handleSubscription(request.method, path, url, body)
   if (subscriptionResult) return send(subscriptionResult.status, subscriptionResult.body)
   // 设备管理页夹具（DEVICES_FIXTURE=1，tests/devices-fixture.mjs）：终端、设备与绑定、授权码、采集参数。

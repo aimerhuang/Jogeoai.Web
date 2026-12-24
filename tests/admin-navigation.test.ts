@@ -20,6 +20,7 @@ it('后台管理默认打开兑换码管理，所有运营入口继承系统管�
     'AdminTenants',
     'AdminSites',
     'AdminMonitoring',
+    'AdminSystemAlerts',
     'AdminCitationDomains',
     'AdminAuditLogs',
   ])

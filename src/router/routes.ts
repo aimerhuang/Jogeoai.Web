@@ -412,6 +412,12 @@ export const routes: RouteRecordRaw[] = [
             },
           },
           {
+            path: 'alerts',
+            name: 'AdminSystemAlerts',
+            component: () => import('@/views/Admin/SystemAlerts/index.vue'),
+            meta: { title: '系统告警', description: '系统管理员查看并处理系统故障' },
+          },
+          {
             path: 'audit-logs',
             name: 'AdminAuditLogs',
             component: () => import('@/views/Admin/AuditLogs/index.vue'),

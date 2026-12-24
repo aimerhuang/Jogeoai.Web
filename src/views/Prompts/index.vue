@@ -173,13 +173,6 @@ const groupOptions = computed(() => rows.value.filter((row) => row.groupId))
       提及率暂不可用：{{ page.performance.error.value }}
     </p>
     <p
-      v-else-if="page.performance.data.value?.previousError"
-      class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-700"
-      role="status"
-    >
-      上一周期数据加载失败，趋势暂不显示：{{ page.performance.data.value?.previousError }}
-    </p>
-    <p
       v-if="page.monitoringNotice.value"
       class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-700"
       role="status"

@@ -31,8 +31,8 @@ export interface NavigationItem {
   path: string
   title: string
   icon: Component
-  /** 是否显示启用提问数角标（来源 GET /sites/{siteId}/prompts/summary） */
-  badge?: 'enabledPrompts'
+  /** 角标：启用提问数（GET /sites/{siteId}/prompts/summary）；未处理系统告警数（GET /admin/system-alerts/summary） */
+  badge?: 'enabledPrompts' | 'systemAlerts'
   /** 无后端支撑，仅占位 */
   disabled?: boolean
   /** 仅系统管理员可见（GET /auth/me 的 isSystemAdmin） */
@@ -101,6 +101,7 @@ export const navigation: NavigationGroup[] = [
         path: '/admin',
         title: '后台管理',
         icon: ShieldCheck,
+        badge: 'systemAlerts',
         adminOnly: true,
       },
     ],

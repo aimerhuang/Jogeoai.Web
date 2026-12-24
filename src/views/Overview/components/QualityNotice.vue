@@ -8,20 +8,17 @@ import { competitorUnavailableText } from '../logic'
 const props = defineProps<{
   meta: AnalyticsMeta
   quality: Schema<'DashboardQuality'>
-  previousError: string
   groupsSkipped: boolean
   /** 是否提示竞品不可用（洞察页的对比依赖竞品）。 */
   competitorNotice?: boolean
 }>()
+/** 只提示数据状态与筛选结果；系统故障（上期加载失败、回答分析失败）不展示给用户。 */
 const messages = computed(() => {
   const list: string[] = []
   const pending = Number(props.quality?.pendingAnalysisChecks ?? 0)
-  const failed = Number(props.quality?.failedAnalysisChecks ?? 0)
   if (props.meta.configurationOutdated)
     list.push('品牌配置已更新，当前分析仍基于旧配置，重算完成后数据会变化。')
   if (pending > 0) list.push(`有 ${pending} 条回答待分析，指标可能偏低。`)
-  if (failed > 0) list.push(`有 ${failed} 条回答分析失败，未计入指标。`)
-  if (props.previousError) list.push(`上一周期数据加载失败，环比暂不可用：${props.previousError}`)
   if (props.groupsSkipped) list.push('所选分组没有可用提问，本次未按分组筛选。')
   if (props.competitorNotice && props.quality?.competitorUnavailableReason)
     list.push(

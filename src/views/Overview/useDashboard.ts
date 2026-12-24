@@ -82,19 +82,18 @@ export function useDashboard() {
       const currentParams = buildParams(currentWindow, filters.value, promptIds)
       const current = await analyticsApi.dashboard(siteId, currentParams, signal)
       let previous = null
-      let previousError = ''
       try {
         previous = await analyticsApi.dashboard(siteId, {
           parentSnapshotToken: current.meta.snapshotToken,
           compareWindow: 'previous',
         }, signal)
       } catch (failure) {
-        previousError = errorMessage(failure)
+        // 上期失败只影响环比（显示为空），不提示用户。
+        if (!signal.aborted) console.warn('[概览] 上一周期数据加载失败', failure)
       }
       return {
         current,
         previous,
-        previousError,
         groupsSkipped: filters.value.groupIds.length > 0 && promptIds.length === 0,
         // 分组翻页必须沿用同一快照的全部筛选（含 promptId），否则后端判定筛选与快照不匹配。
         siteId,

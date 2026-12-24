@@ -16,6 +16,10 @@ describe('Overview 视图', () => {
     expect(source).not.toMatch(/采集方式|answerCountsByChannel/)
     expect(source).toContain('条回答待分析，指标可能偏低')
   })
+  it('上期加载失败、回答分析失败等系统告警不展示给用户', () => {
+    for (const file of ['components/QualityNotice.vue', 'index.vue', '../Prompts/index.vue'])
+      expect(read(file)).not.toMatch(/previousError|previous-error|上一周期数据加载失败|条回答分析失败/)
+  })
   it('所有 SFC 可解析且不含 Element Plus', () => {
     for (const file of [
       'index.vue',
