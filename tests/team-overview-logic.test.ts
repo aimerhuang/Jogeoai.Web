@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { PeriodMetric, TeamBrandRow } from '@/api/team'
-import type { Schema } from '@/types'
 import { ApiError } from '@/utils/request'
 import {
   brandInitial,
@@ -85,10 +84,9 @@ describe('rangeToDates', () => {
 
 describe('summaryParams 与 query', () => {
   const now = new Date('2026-10-20T03:30:00Z')
-  it('全部大模型 / 全部品牌时只发送时间与全渠道口径，不发送 provider、engine、siteId', () => {
+  it('全部大模型 / 全部品牌时只发送时间，不发送 provider、engine、siteId', () => {
     const params = summaryParams({ range: 'week', engine: '', siteId: '' }, now, 'Asia/Shanghai')
-    expect(Object.keys(params).sort()).toEqual(['collectionScope', 'from', 'timeZone', 'to'])
-    expect(params.collectionScope).toBe('all')
+    expect(Object.keys(params).sort()).toEqual(['from', 'timeZone', 'to'])
   })
   it('只发送 engine（不带 provider），siteId 透传', () => {
     const params = summaryParams(
@@ -99,7 +97,7 @@ describe('summaryParams 与 query', () => {
     expect(params).not.toHaveProperty('provider')
     expect(params.engine).toBe('chatgpt')
     expect(params.siteId).toBe('brand-a')
-    expect(params.collectionScope).toBe('all')
+    expect(params).not.toHaveProperty('collectionScope')
   })
   it('engineFromQuery：旧 provider:engine 取模型代码，非法值视为全部', () => {
     expect(engineFromQuery('domestic_collector:doubao')).toBe('doubao')
@@ -137,14 +135,12 @@ describe('summaryParams 与 query', () => {
     expect(legacy).toEqual({ range: 'week', engine: 'gemini', siteId: 's1', preset: 'all' })
     expect(stateToQuery(legacy)).toEqual({ engine: 'gemini', site: 's1' })
   })
-  it('采集目录按 engine 去重（同一模型的不同接入方只出现一次）并给出标签与分组', () => {
-    const item = (provider: string, engine: string, displayName: string) =>
-      ({ provider, engine, displayName }) as Schema<'CollectionTargetView'>
+  it('目录与汇总里的平台合并，同一平台只出现一次，并给出标签与分组', () => {
     const options = engineOptions([
-      item('cloro', 'chatgpt', 'chatgpt'),
-      item('cloro', 'chatgpt', 'chatgpt'),
-      item('domestic_collector', 'doubao', '豆包'),
-      item('app_collector', 'doubao', '豆包'),
+      { platformKey: 'chatgpt', displayName: 'chatgpt', group: 'international' },
+      { platformKey: 'doubao', displayName: '豆包', group: 'domestic' },
+      { platformKey: 'chatgpt', displayName: 'chatgpt' },
+      { platformKey: 'doubao', displayName: '豆包' },
     ])
     expect(options).toEqual([
       { value: 'chatgpt', label: 'ChatGPT', group: 'international' },

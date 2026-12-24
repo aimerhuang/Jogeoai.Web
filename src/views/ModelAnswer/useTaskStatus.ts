@@ -101,9 +101,8 @@ export function formatClock(ms: number): string {
 }
 
 /**
- * 任务透视的请求参数：与回答记录列表首页同一组来源筛选与时间窗口（模型、口碑下钻的平台、全渠道口径、from/to/timeZone），
+ * 任务透视的请求参数：与回答记录列表首页同一组来源筛选与时间窗口（模型、from/to/timeZone），
  * 不带快照、搜索、提及、标签、提问、口碑等列表专属条件（后端会以 400 INVALID_FILTER 拒绝）。
- * 与列表一样按 all 查询。
  */
 export function buildTaskStatusParams(
   filters: AnswerFilters,
@@ -113,12 +112,9 @@ export function buildTaskStatusParams(
   const params: MonitoringTaskStatusParams = {
     from: records.from,
     to: records.to,
-    collectionScope: records.collectionScope ?? 'all',
   }
   if (records.timeZone) params.timeZone = records.timeZone
   if (records.engine?.length) params.engine = [...records.engine]
-  if (records.provider?.length) params.provider = [...records.provider]
-  if (records.captureMode?.length) params.captureMode = [...records.captureMode]
   return params
 }
 
@@ -133,9 +129,6 @@ export function taskStatusScopeKey(filters: AnswerFilters, timeZone?: string): s
     filters.range,
     filters.windowStart ?? '',
     filters.windowEnd ?? '',
-    filters.collectionScope ?? 'all',
-    filters.provider,
-    filters.captureMode,
     timeZone ?? '',
   ])
 }

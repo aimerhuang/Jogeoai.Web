@@ -119,10 +119,10 @@ const legend = computed(() => [
             </th>
             <th
               v-for="platform in platforms"
-              :key="platform.key"
+              :key="platform.platformKey"
               scope="col"
               class="min-w-24 border-b bg-muted/40 px-1.5 py-2 text-center text-xs font-medium"
-              :title="platform.configured ? undefined : '不是当前启用的监控目标，仅有历史回答'"
+              :title="platform.configured ? undefined : '当前未启用监控，仅有历史回答'"
             >
               <div class="flex flex-col items-center gap-1">
                 <ModelMark :engine="platform.engine" size="sm" />

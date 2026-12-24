@@ -15,13 +15,17 @@ import { tagClass, type TagTone } from '@/components/common/tag'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { TaskStatusCounts } from '../useTaskStatus'
-import type { CoverageConclusion, CoverageConclusionKind } from '../useTodayCollection'
+import {
+  missingHint,
+  type CoverageConclusion,
+  type CoverageConclusionKind,
+} from '../useTodayCollection'
 
 /**
  * 页面右上角的采集状态：排队中、执行中、解析中是此刻的实时数量（随模型与采集范围变化，不随日期）。
  * 数字未加载时显示「–」；请求失败时保留上一份数字并显示警示图标。三项都为 0（当前没有活跃任务）且已取得
- * 采集完成度结论（collection-coverage）时收起三项，只显示一枚结论标签：积分不足（红）、监控未开启（灰）、
- * 暂无可采集的模型（灰）、今日有 N 项未采到（琥珀）、等待下一轮采集（中性）、今日任务采集已完成（绿）。
+ * 采集完成度结论（collection-coverage）时收起三项，只显示一枚结论标签：监控已暂停（灰）、积分不足（红）、监控未开启（灰）、
+ * 暂无可采集的平台（灰）、今日有 N 项未采到（琥珀）、等待下一轮采集（中性）、今日任务采集已完成（绿）。
  * 完成度未返回或请求失败时保留三项（显示 0），不默认判定为完成。
  * 右侧按钮按当前筛选重新加载列表（并复查采集完成度），有新回答时显示条数。
  */
@@ -54,13 +58,21 @@ const verdict = computed<Verdict | null>(() => {
   const c = props.conclusion
   if (!idle.value || !c) return null
   switch (c.kind) {
+    case 'paused':
+      return {
+        kind: c.kind,
+        label: '监控已暂停',
+        tone: 'neutral',
+        icon: CirclePause,
+        hint: '每日监控已暂停，恢复后会按计划继续采集。',
+      }
     case 'credit':
       return {
         kind: c.kind,
         label: '积分不足，影响数据采集',
         tone: 'bad',
         icon: TriangleAlert,
-        hint: '今日对话任务因积分不足未启动。补充积分后，请点击右侧刷新按钮重新检查状态。',
+        hint: '今日有对话任务因积分不足未启动。补充积分后，请点击右侧刷新按钮重新检查状态。',
         role: 'alert',
       }
     case 'not_started':
@@ -71,13 +83,13 @@ const verdict = computed<Verdict | null>(() => {
         icon: CirclePause,
         hint: '还没有开启每日监控，可到「提问」页开启。',
       }
-    case 'no_models':
+    case 'no_platforms':
       return {
         kind: c.kind,
-        label: '暂无可采集的模型',
+        label: '暂无可采集的平台',
         tone: 'neutral',
         icon: CircleOff,
-        hint: '当前没有可用的采集模型，请联系管理员。',
+        hint: '当前没有可采集的平台，请联系管理员。',
       }
     case 'missing':
       return {
@@ -85,7 +97,7 @@ const verdict = computed<Verdict | null>(() => {
         label: `今日有 ${c.count} 项未采到`,
         tone: 'warn',
         icon: AlertCircle,
-        hint: '可在提问页的采集完成度里查看并补采。',
+        hint: missingHint(c.reasons),
       }
     case 'waiting':
       return {

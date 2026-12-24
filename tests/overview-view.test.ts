@@ -11,6 +11,11 @@ describe('Overview 视图', () => {
     expect(source).not.toMatch(/analyticsApi|request\.get|axios/)
     expect(source).toMatch(/useDashboard\(\)/)
   })
+  it('数据质量提示不再提到采集方式', () => {
+    const source = read('components/QualityNotice.vue')
+    expect(source).not.toMatch(/采集方式|answerCountsByChannel/)
+    expect(source).toContain('条回答待分析，指标可能偏低')
+  })
   it('所有 SFC 可解析且不含 Element Plus', () => {
     for (const file of [
       'index.vue',
@@ -36,6 +41,13 @@ describe('Overview 视图', () => {
       expect(source).not.toMatch(/element-plus|<el-/)
       expect(parse(source).errors).toEqual([])
     }
+  })
+
+  it('引用来源的两张宽表在窄屏横向滚动，不裁掉也不压扁列', () => {
+    for (const file of ['components/CitationSources.vue', 'Citations/CitationUrlTable.vue'])
+      expect(read(file)).toMatch(
+        /<div class="overflow-x-auto rounded-lg border">\s*<table class="w-full min-w-\[\d+px\]/,
+      )
   })
 
   it('首页用 CitationRankings 双卡替换域名来源，不再渲染环形图', () => {

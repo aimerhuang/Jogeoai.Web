@@ -1,7 +1,11 @@
 // 文章详情页的纯函数：编辑请求、标签映射、展示文案、引用结果状态、链接校验与编辑器插入辅助。
 // 不访问网络与 DOM，供 useArticleDetail 与组件复用，并由 tests/content-detail.test.ts 覆盖。
+import type { SitePlatform } from '@/api/collection'
 import type {
   ArticleDetail,
+  ArticleGenerationBasis,
+  ArticleMonitoringEvidence,
+  ArticleMonitoringSummary,
   ArticleMonitorStatus,
   ArticlePublicationLink,
   ArticleStage,
@@ -22,9 +26,9 @@ import {
 export type ArticleVersion = Schema<'ArticleVersionView'>
 export type ArticleEditRequest = Schema<'ArticleEditRequest'>
 export type ArticleLinkWrite = Schema<'ArticlePublicationLinkWrite'>
-export type MonitoringSummary = Schema<'ArticleMonitoringSummaryView'>
-export type MonitoringEvidence = Schema<'ArticleMonitoringEvidenceView'>
-export type GenerationBasis = Schema<'ArticleGenerationBasisView'>
+export type MonitoringSummary = ArticleMonitoringSummary
+export type MonitoringEvidence = ArticleMonitoringEvidence
+export type GenerationBasis = ArticleGenerationBasis
 
 /** 后端 ValidateEdit 的限制（ContentStore.Helpers.cs）。 */
 export const TITLE_MAX = 200
@@ -567,19 +571,17 @@ export function insertLink(text: string, start: number, end: number): TextEdit {
 
 export const RECOMMENDED_CHANNEL_LIMIT = 5
 
-/** 推荐渠道的模型筛选：首项「全部模型」，其余按引擎去重（同一引擎的多语言目标只出现一次）。 */
+/** 推荐渠道的模型筛选：首项「全部模型」，其余每个平台一项。 */
 export function channelEngineOptions(
-  targets: readonly Schema<'CollectionTargetView'>[] | undefined,
+  platforms: readonly Pick<SitePlatform, 'platformKey' | 'displayName'>[] | undefined,
 ): { value: string; label: string }[] {
-  const seen = new Set<string>()
-  const options = [{ value: '', label: '全部模型' }]
-  for (const target of targets ?? []) {
-    const engine = target.engine?.trim()
-    if (!engine || seen.has(engine)) continue
-    seen.add(engine)
-    options.push({ value: engine, label: resolveModelName(engine, target.displayName) })
-  }
-  return options
+  return [
+    { value: '', label: '全部模型' },
+    ...(platforms ?? []).map(({ platformKey, displayName }) => ({
+      value: platformKey,
+      label: resolveModelName(platformKey, displayName),
+    })),
+  ]
 }
 
 /** 引用次数悬停说明，口径为当前品牌全站近 30 天。 */

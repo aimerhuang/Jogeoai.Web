@@ -9,7 +9,6 @@ import {
   LEVEL_META,
   LEVEL_ORDER,
   levelMeta,
-  parsePlatformKey,
   platformLabel,
   toCount,
   type CellState,
@@ -30,7 +29,6 @@ const columns = computed(() =>
   props.summary.heatmap.columns.map((key) => ({
     key,
     label: platformLabel(props.labels, key),
-    engine: parsePlatformKey(key)?.engine ?? key,
   })),
 )
 const gridStyle = computed(() => ({
@@ -135,7 +133,7 @@ function drill(promptId: string, promptText: string, platformKey: string, label:
               role="columnheader"
               class="flex flex-col items-center gap-1 px-1 py-1.5 text-center text-xs text-muted-foreground"
             >
-              <ModelMark :engine="column.engine" size="sm" />
+              <ModelMark :engine="column.key" size="sm" />
               <span class="line-clamp-2 break-all">{{ column.label }}</span>
             </div>
           </div>

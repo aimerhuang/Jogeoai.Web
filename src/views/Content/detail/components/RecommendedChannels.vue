@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { CollectionScope } from '@/utils/collectionScope'
 import { ExternalLink } from 'lucide-vue-next'
 import { contentApi } from '@/api/content'
 import SiteIcon from '@/components/common/SiteIcon.vue'
@@ -16,17 +15,12 @@ import { RECOMMENDED_CHANNEL_LIMIT, channelCitationHint, toNumber } from '../log
 const props = defineProps<{
   siteId: string
   contextKey: string
-  collectionScope?: CollectionScope
 }>()
 
 const channels = useResource(
-  () => (props.contextKey ? `${props.contextKey}:channels:${props.collectionScope ?? 'all'}` : ''),
+  () => (props.contextKey ? `${props.contextKey}:channels` : ''),
   (signal) =>
-    contentApi.recommendedChannels(
-      props.siteId,
-      { collectionScope: props.collectionScope, limit: RECOMMENDED_CHANNEL_LIMIT },
-      signal,
-    ),
+    contentApi.recommendedChannels(props.siteId, { limit: RECOMMENDED_CHANNEL_LIMIT }, signal),
 )
 const items = computed(() => channels.data.value?.items ?? [])
 </script>

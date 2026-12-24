@@ -1,4 +1,3 @@
-import type { CollectionScope } from '@/utils/collectionScope'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import {
   contentApi,
@@ -7,7 +6,7 @@ import {
   type ArticleMonitorStatus,
   type ArticlePublicationLink,
 } from '@/api/content'
-import { promptMonitoringApi } from '@/api/prompt-monitoring'
+import { promptMonitoringApi, type PromptMonitoring } from '@/api/prompt-monitoring'
 import { tagsApi, type Tag } from '@/api/tags'
 import type { CursorPage, CursorParams, Schema } from '@/types'
 import { citationNeedsRefresh } from '@/utils/citationDomains'
@@ -63,7 +62,7 @@ export interface ArticleDetailApi {
   listTags(siteId: string, params?: CursorParams, signal?: AbortSignal): Promise<CursorPage<Tag>>
   createTag(siteId: string, body: Schema<'TagWrite'>): Promise<Tag>
   /** 只读查询每日监控计划（GET，不触发启动或计费）；缺省时不显示「没有运行中的监控」提示。 */
-  monitoringPlan?(siteId: string, signal?: AbortSignal): Promise<Schema<'PromptMonitoringView'>>
+  monitoringPlan?(siteId: string, signal?: AbortSignal): Promise<PromptMonitoring>
 }
 
 export const defaultArticleDetailApi: ArticleDetailApi = {
@@ -93,7 +92,6 @@ export interface ArticleDetailOptions {
   siteId: string
   /** usePageScope().key；为空时不发请求。 */
   contextKey: string
-  collectionScope?: () => CollectionScope | undefined
   articleId: () => string
   role: () => string | null | undefined
   userId: () => string | null | undefined
@@ -617,7 +615,7 @@ export function useArticleDetail(options: ArticleDetailOptions) {
     citationController = controller
     citationLoading.value = true
     try {
-      const result = await api.monitoringSummary(siteId, { articleId, collectionScope: options.collectionScope?.() }, controller.signal)
+      const result = await api.monitoringSummary(siteId, { articleId }, controller.signal)
       if (id === citationGeneration) citation.value = result
     } catch (failure) {
       if (id !== citationGeneration || controller.signal.aborted || isNotFound(failure)) return
@@ -660,7 +658,12 @@ export function useArticleDetail(options: ArticleDetailOptions) {
     try {
       const page = await api.monitoringEvidence(
         siteId,
-        { articleId, collectionScope: options.collectionScope?.(), snapshotToken: citation.value?.snapshotToken ?? undefined, cursor, limit: 20 },
+        {
+          articleId,
+          snapshotToken: citation.value?.snapshotToken ?? undefined,
+          cursor,
+          limit: 20,
+        },
         controller.signal,
       )
       if (id !== evidenceGeneration) return

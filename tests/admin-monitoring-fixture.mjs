@@ -1,7 +1,8 @@
 // 后台任务监控浏览器冒烟夹具（内存），由 tests/dashboard-smoke-server.mjs 挂载；数据为测试夹具，不连接业务库。
-// 契约按 Jogeoai.Api 的 AdminMonitoringController / AdminMonitoringModels.cs（2026-12-12）复刻：
+// 契约按 Jogeoai.Api 的 AdminMonitoringController / AdminMonitoringModels.cs 复刻，平台分组、轮次渠道、备用补采数与采集容量
+// 按 12-23-domestic-channel-unify-api design §9.5「任务监控」：
 //   GET /admin/monitoring/overview           window=today|24h|7d、part=all|live、includeSystemTenants
-//   GET /admin/monitoring/runs               state、status（重复键）、tenantId、siteId、provider、minFailureRate、stuckMinutes、from、to、cursor、limit
+//   GET /admin/monitoring/runs               state、status（重复键）、tenantId、siteId、platform、channel、backupOnly、provider、minFailureRate、stuckMinutes、from、to、cursor、limit
 //   GET /admin/monitoring/schedule-slots     date、kind、outcome（重复键）、skipCode、problemOnly、tenantId、siteId、cursor、limit
 //   GET /admin/monitoring/overdue-schedules  kind、tenantId、siteId、cursor、limit
 //   POST /admin/monitoring/backfill-today    全局补采（2026-12-17）：Idempotency-Key 必填，可选 { reason }；结果见 admin-backfill-fixture.mjs
@@ -13,18 +14,19 @@
 // stuckMinutes + state=finished、两者同传）与跨度超过 7 天返回 INVALID_QUERY。显式传系统租户的 tenantId 时不受开关影响。
 //
 // 覆盖的情形：
-//   - 概览：api / app / web 三个渠道；只有实时数据的组（packy_kimi，成功率为空）；只有采集任务失败、成功率为空的 web 组；
+//   - 概览：按平台、再按渠道（app / web / api）分组，国内平台有备用补采数；只有实时数据的渠道（Kimi 的 App，成功率为空）；
+//     旧桌面网页采集只有采集任务失败；
 //     失败原因含 failed 与 not_collected、多 Provider、UNKNOWN；打开系统租户开关后数字变化。窗口 24h、7d 为 today 的整数倍，合计严格相等。
 //     实时数字每 15 秒变化一次，便于看轮询是否在跑。
-//   - 轮次：80 个（两页），进行中 / 已结束各种状态，多 Provider 轮次，2 天前创建仍在进行的 App 周期轮次，系统租户轮次。
+//   - 轮次：80 个（两页），进行中 / 已结束各种状态，国内平台轮次（App 与网页端并存、含备用补采）、国外平台轮次、
+//     历史的 App / 网页 / 桌面网页 / 官方接口轮次，2 天前创建仍在进行的国内平台轮次，系统租户轮次。
 //   - 时隙：9 种执行结果、4 个正常跳过码、异常码（含 MONITORING_SELECTION_EMPTY、空原因码、未知新码）、
-//     completed 时隙上的说明码（skipCode 筛选不匹配它）、App 即时时隙、错过的时隙；60 个填充团队使列表超过一页，
+//     completed 时隙上的说明码（skipCode 筛选不匹配它）、国内平台即时时隙、错过的时隙；60 个填充团队使列表超过一页，
 //     今天以外的日期里填充团队全部异常，使异常租户超过 50 个（汇总截断）。
-//     每天只有一轮监控后，凌晨计划（night）与 App 晚间计划（app_evening）已停用：只出现在今天以外的日期（历史时隙），
-//     页面显示「凌晨计划（已停用） 00:05」「App 晚间计划（已停用） 21:11」，时刻取时隙键；今天与逾期计划里不再出现。
+//     凌晨、App、App 晚间、网页端四个计划已退役：只出现在今天以外的日期（历史时隙），时刻取时隙键；今天与逾期计划里不再出现。
 //   - 逾期计划：3 个普通租户 + 1 个系统租户。
 // 环境变量（在冒烟服务器进程上设置）：
-//   MONITORING_FIXTURE_FAIL=pool,capacity,live,backfill   逗号分隔：key 池 / App 容量返回 503，part=live 的轮询返回 500（看退避），
+//   MONITORING_FIXTURE_FAIL=pool,capacity,live,backfill   逗号分隔：key 池 / 采集容量返回 503，part=live 的轮询返回 500（看退避），
 //                                                       全局补采返回 500（看失败与「重试」沿用同一个键）
 
 import {
@@ -44,6 +46,7 @@ const NORMAL_SKIP_CODES = new Set([
   'MONITORING_ALREADY_COLLECTED',
   'INITIAL_RUN_ALREADY_EXECUTED',
   'SCHEDULE_DISABLED',
+  'PLAN_RETIRED',
 ])
 const RUN_STATUSES = ['queued', 'running', 'succeeded', 'partial_failed', 'failed', 'cancelled']
 const ACTIVE = ['queued', 'running']
@@ -82,9 +85,10 @@ const OUTCOME_KEYS = {
   not_collected: 'notCollected',
   completed: 'completed',
 }
-const KINDS = ['daily', 'app', 'web', 'custom']
+const KINDS = ['daily', 'domestic', 'app', 'web', 'custom']
 const VARIANT_KIND = {
   main: 'daily',
+  domestic: 'domestic',
   night: 'daily',
   app: 'app',
   app_evening: 'app',
@@ -93,6 +97,7 @@ const VARIANT_KIND = {
 }
 const VARIANT_NAME = {
   main: 'jogeoai:auto-prompt-monitoring:v1',
+  domestic: 'jogeoai:auto-prompt-monitoring:domestic:v1',
   night: 'jogeoai:auto-prompt-monitoring:night:v1',
   app: 'jogeoai:auto-prompt-monitoring:app:v1',
   app_evening: 'jogeoai:auto-prompt-monitoring:app-evening:v1',
@@ -201,7 +206,7 @@ function page(rows, { limit, offset }) {
       : null,
   }
 }
-// 与后端 MonitoringProviders.Channel 一致：网页端采集与桌面网页采集都属于 web 渠道。
+// 检测上的 Provider → 渠道：网页端采集与桌面网页采集都属于 web。
 const channelOf = (provider) =>
   provider === 'app_collector'
     ? 'app'
@@ -211,21 +216,10 @@ const channelOf = (provider) =>
 
 // ---------- 概览 ----------
 
-const ENGINE_NAMES = {
-  chatgpt: 'ChatGPT',
-  gemini: 'Gemini',
-  doubao: '豆包',
-  deepseek: 'DeepSeek',
-  qwen: '千问',
-  kimi: 'Kimi',
-  ernie: '文心',
-}
 const LIVE_BASE = [
   ['cloro', 'chatgpt', 12, 3, 4 * MINUTE],
   ['cloro', 'gemini', 0, 2, null],
-  ['doubao_api', 'doubao', 4, 1, 2 * MINUTE],
-  ['deepseek_api', 'deepseek', 0, 1, null],
-  ['packy_kimi', 'kimi', 3, 0, 6 * MINUTE], // 只有实时数据：窗口里没有这一组，合并后成功率为空
+  ['app_collector', 'kimi', 3, 0, 6 * MINUTE], // 只有实时数据：窗口里没有这个渠道，合并后成功率为空
   ['app_collector', 'doubao', 37, 2, 2 * DAY + 3 * HOUR],
   ['app_collector', 'qwen', 8, 0, 20 * HOUR],
   ['web_collector', 'deepseek', 4, 1, 25 * MINUTE],
@@ -236,16 +230,16 @@ const LIVE_SYSTEM = [
   ['cloro', 'chatgpt', 2, 0, 9 * MINUTE],
   ['domestic_collector', 'kimi', 1, 0, 30 * MINUTE],
 ]
-// [provider, engine, completed, failed, notCollected, collectorFailedTasks]
+// [provider, engine, completed, failed, notCollected, collectorFailedTasks, backupTasks]
 const WINDOW_BASE = [
   ['cloro', 'chatgpt', 120, 6, 0, null],
   ['cloro', 'gemini', 64, 0, 0, null],
   ['doubao_api', 'doubao', 88, 3, 0, null],
   ['deepseek_api', 'deepseek', 40, 12, 0, null],
-  ['app_collector', 'doubao', 55, 2, 9, null],
-  ['app_collector', 'qwen', 12, 0, 4, null],
-  ['web_collector', 'deepseek', 9, 0, 2, null], // 网页端采集：终态失败计入未采集，没有「失败的采集任务」
-  ['web_collector', 'ernie', 3, 0, 0, null],
+  ['app_collector', 'doubao', 55, 2, 9, null, 0],
+  ['app_collector', 'qwen', 12, 0, 4, null, 16], // 千问以网页端为主：App 上的都是备用补采
+  ['web_collector', 'deepseek', 9, 0, 2, null, 11], // 网页端采集：终态失败计入未采集，没有「失败的采集任务」
+  ['web_collector', 'ernie', 3, 0, 0, null, 0],
   ['domestic_collector', 'doubao', 0, 0, 0, 4], // 只有采集任务失败：成功率为空
   ['domestic_collector', 'kimi', 7, 0, 0, 1],
 ]
@@ -258,14 +252,22 @@ const REASONS_BASE = [
   ['UNKNOWN', 'failed', 'doubao_api', 3],
   ['CLORO_UPSTREAM_ERROR', 'failed', 'cloro', 2],
   ['APP_SESSION_LOST', 'failed', 'app_collector', 2],
-  ['APP_DEADLINE_EXCEEDED', 'not_collected', 'app_collector', 13],
+  ['APP_NOT_COLLECTED_CITATIONS', 'not_collected', 'app_collector', 6],
+  ['APP_DEADLINE_EXCEEDED', 'not_collected', 'app_collector', 7],
   ['APP_DEADLINE_EXCEEDED', 'not_collected', 'web_collector', 2],
 ]
 const REASONS_SYSTEM = [['CLORO_UPSTREAM_ERROR', 'failed', 'cloro', 1]]
 const WINDOW_FACTOR = { today: 1, '24h': 2, '7d': 9 }
-const CHANNEL_ORDER = ['api', 'app', 'web']
-const groupOrder = (a, b) =>
-  CHANNEL_ORDER.indexOf(channelOf(a.provider)) - CHANNEL_ORDER.indexOf(channelOf(b.provider))
+/** 按「平台 + 渠道」汇总的行 → platforms[]。 */
+function byPlatform(rows) {
+  const platforms = new Map()
+  for (const { platformKey, ...channel } of rows) {
+    const entry = platforms.get(platformKey) ?? { platformKey, channels: [] }
+    entry.channels.push(channel)
+    platforms.set(platformKey, entry)
+  }
+  return [...platforms.values()]
+}
 const rate = (completed, failed, notCollected) => {
   const denominator = completed + failed + notCollected
   return denominator > 0 ? Math.round((completed / denominator) * 10000) / 10000 : null
@@ -279,12 +281,11 @@ function liveView(now, includeSystem) {
     ...LIVE_BASE,
     ...(includeSystem ? LIVE_SYSTEM : []),
   ]) {
-    const key = `${provider}|${engine}`
+    const channel = channelOf(provider)
+    const key = `${engine}|${channel}`
     const row = rows.get(key) ?? {
-      provider,
-      engine,
-      engineName: ENGINE_NAMES[engine] ?? engine,
-      channel: channelOf(provider),
+      platformKey: engine,
+      channel,
       queued: 0,
       running: 0,
       oldestQueuedAt: null,
@@ -297,7 +298,7 @@ function liveView(now, includeSystem) {
     }
     rows.set(key, row)
   }
-  const groups = [...rows.values()].filter((row) => row.queued || row.running).sort(groupOrder)
+  const groups = [...rows.values()].filter((row) => row.queued || row.running)
   const oldest =
     groups
       .map((row) => row.oldestQueuedAt)
@@ -312,7 +313,7 @@ function liveView(now, includeSystem) {
     activeRuns: includeSystem ? 20 : 18,
     activeTenants: includeSystem ? 7 : 5,
     oldestQueuedAt: oldest,
-    groups,
+    platforms: byPlatform(groups),
   }
 }
 
@@ -326,30 +327,30 @@ function windowRange(window, now) {
 function windowView(window, now, includeSystem) {
   const factor = WINDOW_FACTOR[window]
   const rows = new Map()
-  for (const [provider, engine, completed, failed, notCollected, collector] of [
+  for (const [provider, engine, completed, failed, notCollected, collector, backup = 0] of [
     ...WINDOW_BASE,
     ...(includeSystem ? WINDOW_SYSTEM : []),
   ]) {
-    const key = `${provider}|${engine}`
     const channel = channelOf(provider)
+    const key = `${engine}|${channel}`
     const row = rows.get(key) ?? {
-      provider,
-      engine,
-      engineName: ENGINE_NAMES[engine] ?? engine,
+      platformKey: engine,
       channel,
       completed: 0,
       failed: 0,
       notCollected: 0,
       successRate: null,
       collectorFailedTasks: channel === 'web' ? 0 : null,
+      backupTasks: 0,
     }
     row.completed += completed * factor
     row.failed += failed * factor
     row.notCollected += notCollected * factor
+    row.backupTasks += backup * factor
     if (collector !== null) row.collectorFailedTasks += collector * factor
     rows.set(key, row)
   }
-  const groups = [...rows.values()].sort(groupOrder)
+  const groups = [...rows.values()]
   for (const row of groups) row.successRate = rate(row.completed, row.failed, row.notCollected)
   const sum = (key) => groups.reduce((total, row) => total + (row[key] ?? 0), 0)
   const reasons = new Map()
@@ -381,7 +382,7 @@ function windowView(window, now, includeSystem) {
     notCollected,
     successRate: rate(completed, failed, notCollected),
     collectorFailedTasks: sum('collectorFailedTasks'),
-    groups,
+    platforms: byPlatform(groups),
     failureReasons,
   }
 }
@@ -410,14 +411,15 @@ let runCache = null
 function seedRuns() {
   const now = Date.now()
   if (runCache && now - runCache.at < 10 * MINUTE) return runCache.runs
-  const providerSets = [
-    ['cloro'],
-    ['doubao_api', 'deepseek_api'],
-    ['app_collector'],
-    ['web_collector'],
-    ['domestic_collector'],
-    ['packy_qwen', 'packy_glm', 'packy_kimi'],
-    ['deepseek_api'],
+  // [轮次目标的 Provider, 平台, 检测实际用到的渠道, 备用补采任务数]
+  const runShapes = [
+    [['cloro'], ['chatgpt', 'gemini'], ['api'], 0],
+    [['domestic_platform'], ['doubao', 'deepseek'], ['app', 'web'], 3],
+    [['domestic_platform'], ['qwen', 'kimi', 'ernie'], ['web'], 0],
+    [['app_collector'], ['doubao'], ['app'], 0],
+    [['web_collector'], ['deepseek'], ['web'], 0],
+    [['domestic_collector'], ['doubao'], ['web'], 0],
+    [['doubao_api', 'deepseek_api'], ['doubao', 'deepseek'], ['api'], 0],
   ]
   const finishedPattern = [
     'succeeded',
@@ -437,8 +439,9 @@ function seedRuns() {
   const runs = []
   for (let index = 0; index < 80; index++) {
     const owner = index % 13 === 7 ? SYSTEM[index % 3] : REGULAR[index % REGULAR.length]
-    const providers = providerSets[index % providerSets.length]
-    const channel = channelOf(providers[0])
+    const [providers, engines, channels, backupTasks] = runShapes[index % runShapes.length]
+    // 国内平台（含历史 App / 网页端计划）的检测截止未采到时为已取消。
+    const cancellable = /^(domestic_platform|app_collector|web_collector)$/.test(providers[0])
     const createdAt = now - (index < 4 ? index * 3 * MINUTE : index * 23 * MINUTE)
     const active = index < 10
     let status = active
@@ -446,16 +449,15 @@ function seedRuns() {
         ? 'queued'
         : 'running'
       : finishedPattern[index % finishedPattern.length]
-    // 只有 App 轮次会被取消（截止时未采集）。
-    if (channel !== 'app' && status === 'cancelled') status = 'failed'
-    if (channel === 'app' && !active && index % 4 === 2) status = 'cancelled'
+    if (!cancellable && status === 'cancelled') status = 'failed'
+    if (cancellable && !active && index % 4 === 2) status = 'cancelled'
     const total = 4 + (index % 9)
     let succeeded = total
     let failed = 0
     let notCollected = 0
     if (status === 'partial_failed') {
       failed = 1 + (index % 2)
-      notCollected = channel === 'app' ? 1 : 0
+      notCollected = cancellable ? 1 : 0
       succeeded = total - failed - notCollected
     } else if (status === 'failed') {
       failed = total
@@ -465,7 +467,7 @@ function seedRuns() {
       succeeded = 0
     } else if (active) {
       succeeded = Math.floor(total / 3)
-      failed = channel === 'web' ? 1 : 0
+      failed = providers[0] === 'domestic_collector' ? 1 : 0
     }
     const open = Math.max(0, total - succeeded - failed - notCollected)
     const durationSeconds = active
@@ -476,7 +478,9 @@ function seedRuns() {
       tenant: owner.ref,
       site: owner.site,
       providers,
-      channel,
+      engines,
+      channels,
+      backupTasks,
       fromSchedule: index % 4 !== 1,
       status,
       checks: { total, succeeded, failed, notCollected, open },
@@ -488,19 +492,21 @@ function seedRuns() {
         active || total === 0 ? null : Math.round(((total - succeeded) / total) * 10000) / 10000,
       topErrorCode:
         failed + notCollected > 0
-          ? channel === 'app' && notCollected
-            ? 'APP_DEADLINE_EXCEEDED'
+          ? cancellable && notCollected
+            ? 'APP_NOT_COLLECTED_CITATIONS'
             : (errorCodes[index % errorCodes.length] ?? 'UNKNOWN')
           : null,
     })
   }
-  // 2 天前创建、仍在进行的 App 周期轮次（state=active 不设时间范围时才看得到）。
+  // 2 天前创建、仍在进行的国内平台轮次（state=active 不设时间范围时才看得到）。
   runs.push({
     runId: `a0000000-0000-4000-8000-${pad(999)}`,
     tenant: T.t1.ref,
     site: T.t1.site,
-    providers: ['app_collector'],
-    channel: 'app',
+    providers: ['domestic_platform'],
+    engines: ['doubao', 'zhipu_qingyan'],
+    channels: ['app'],
+    backupTasks: 0,
     fromSchedule: true,
     status: 'running',
     checks: { total: 30, succeeded: 18, failed: 0, notCollected: 0, open: 12 },
@@ -527,6 +533,8 @@ function listRuns(url) {
   if (tenantId.error) return tenantId.error
   const siteId = readGuid(url, 'siteId')
   if (siteId.error) return siteId.error
+  const backupOnly = readBool(url, 'backupOnly')
+  if (backupOnly.error) return backupOnly.error
   const stuck = readInt(url, 'stuckMinutes')
   if (stuck.error) return stuck.error
   const rateRaw = url.searchParams.get('minFailureRate')
@@ -551,6 +559,10 @@ function listRuns(url) {
   const providerRaw = url.searchParams.get('provider')
   const provider = providerRaw ? providerRaw.trim().toLowerCase() : null
   if (provider && !PROVIDERS.includes(provider)) return invalid('provider 取值不认识。')
+  const platform = url.searchParams.get('platform')?.trim().toLowerCase() || null
+  const channel = url.searchParams.get('channel')?.trim().toLowerCase() || null
+  if (channel && !['api', 'app', 'web'].includes(channel))
+    return invalid('channel 只能是 api、app 或 web。')
   if (minRate !== null && (minRate < 0 || minRate > 1))
     return invalid('minFailureRate 必须在 0–1 之间。')
   if (minRate !== null && state === 'active')
@@ -585,6 +597,9 @@ function listRuns(url) {
     } else if (!system.value && run.tenant.isSystemTenant) return false
     if (siteId.value && run.site.siteId !== siteId.value) return false
     if (provider && !run.providers.includes(provider)) return false
+    if (platform && !run.engines.includes(platform)) return false
+    if (channel && !run.channels.includes(channel)) return false
+    if (backupOnly.value && !run.backupTasks) return false
     if (from !== null && (created < from || created >= to)) return false
     if (minRate !== null) {
       const total = run.checks.total
@@ -593,14 +608,23 @@ function listRuns(url) {
     if (stuck.value !== null && created > now - stuck.value * MINUTE) return false
     return true
   })
-  return ok(page(rows, pageParams.value))
+  const view = page(rows, pageParams.value)
+  return ok({ ...view, items: view.items.map(({ engines: _engines, ...run }) => run) })
 }
 
 // ---------- 计划时隙 ----------
 
 const scheduleGuid = (tenantN, variantIndex) =>
   `5c4ed000-0000-4000-8000-${pad(tenantN * 10 + variantIndex)}`
-const VARIANT_INDEX = { main: 1, night: 2, app: 3, app_evening: 4, custom: 5, web: 6 }
+const VARIANT_INDEX = {
+  main: 1,
+  night: 2,
+  app: 3,
+  app_evening: 4,
+  custom: 5,
+  web: 6,
+  domestic: 7,
+}
 const CUSTOM_NAME = '周报竞品复核'
 function schedule(owner, variant) {
   const n = Number(owner.ref.tenantId.slice(-12))
@@ -617,10 +641,29 @@ const SLOT_SPECS = [
   [T.t1, 'main', 541, { status: 'completed', run: 'succeeded' }],
   [T.t1, 'night', 5, { status: 'completed', run: 'succeeded' }],
   [T.t1, 'app', 551, { status: 'completed', run: 'running' }],
-  [T.t1, 'app', 820, { status: 'pending', instant: true, relative: 5 }],
+  [T.t1, 'domestic', 541, { status: 'completed', run: 'running' }],
+  [T.t1, 'domestic', 820, { status: 'pending', instant: true, relative: 5 }],
   [T.t1, 'custom', 600, { status: 'skipped', skip: 'SCHEDULE_DISABLED', message: '计划已暂停。' }],
-  // 网页端计划（12-21-web-channel-monitoring）：kind / variant 都是 web。
   [T.t1, 'web', 541, { status: 'completed', run: 'succeeded' }],
+  // 切换到国内平台计划时，旧计划还没处理的时隙。
+  [T.t2, 'web', 541, { status: 'skipped', skip: 'PLAN_RETIRED', message: '计划已退役。' }],
+  [
+    T.t3,
+    'domestic',
+    541,
+    {
+      status: 'completed',
+      run: 'partial_failed',
+      note: 'CREDIT_PARTIAL',
+      noteMessage: '其余 20 条积分不足。',
+    },
+  ],
+  [
+    T.t5,
+    'domestic',
+    541,
+    { status: 'skipped', skip: 'CREDIT_INSUFFICIENT', message: '积分不足。' },
+  ],
   [T.t2, 'main', 541, { status: 'skipped', skip: 'TENANT_FROZEN', message: '团队已被后台冻结。' }],
   [T.t2, 'night', 5, { status: 'skipped', skip: 'TENANT_FROZEN', message: '团队已被后台冻结。' }],
   [T.t3, 'main', 541, { status: 'completed', run: 'partial_failed' }],
@@ -724,8 +767,8 @@ const isProblem = (slot, outcome) =>
   ['overdue', 'failed', 'partial_failed', 'not_collected'].includes(outcome) ||
   (slot.status === 'skipped' && !NORMAL_SKIP_CODES.has(slot.skipCode ?? ''))
 
-/** 已停用的两个附属计划：只在历史日期出现。 */
-const RETIRED_VARIANTS = new Set(['night', 'app_evening'])
+/** 已退役的计划：只在历史日期出现。 */
+const RETIRED_VARIANTS = new Set(['night', 'app', 'app_evening', 'web'])
 function slotsFor(date, now) {
   const start = dayStart(date)
   const today = date === beijingDate(now)
@@ -756,7 +799,7 @@ function slotsFor(date, now) {
       schedule: schedule(owner, variant),
       localSlotKey: spec.instant ? `${key}-instant` : key,
       timeZone: 'Asia/Shanghai',
-      instant: Boolean(spec.instant) && ['app', 'web'].includes(VARIANT_KIND[variant]),
+      instant: Boolean(spec.instant),
       createdAt: iso(created),
       status: spec.status,
       outcome: '',
@@ -798,7 +841,7 @@ function slotsFor(date, now) {
 const OVERDUE_SPECS = [
   [T.t3, 'custom', 125],
   [T.t6, 'main', 40],
-  [FILLERS[0], 'app', 25],
+  [FILLERS[0], 'domestic', 25],
   [T.s2, 'main', 90],
 ]
 function overdueRows(now, includeSystem, tenantId = null) {
@@ -904,7 +947,8 @@ function listSlots(url) {
   if (dayStart(date) < dayStart(today) - 30 * DAY) return invalid('date 最早是 30 天前。')
   const kindRaw = url.searchParams.get('kind')
   const kind = kindRaw ? kindRaw.trim().toLowerCase() : null
-  if (kind && !KINDS.includes(kind)) return invalid('kind 只能是 daily、app、web 或 custom。')
+  if (kind && !KINDS.includes(kind))
+    return invalid('kind 只能是 daily、domestic、app、web 或 custom。')
   const outcomes = url.searchParams.getAll('outcome').map((value) => value.trim().toLowerCase())
   if (outcomes.some((value) => !OUTCOMES.includes(value))) return invalid('outcome 取值不认识。')
   const skipCode = url.searchParams.get('skipCode')
@@ -936,7 +980,8 @@ function listOverdue(url) {
   if (siteId.error) return siteId.error
   const kindRaw = url.searchParams.get('kind')
   const kind = kindRaw ? kindRaw.trim().toLowerCase() : null
-  if (kind && !KINDS.includes(kind)) return invalid('kind 只能是 daily、app、web 或 custom。')
+  if (kind && !KINDS.includes(kind))
+    return invalid('kind 只能是 daily、domestic、app、web 或 custom。')
   const rows = overdueRows(Date.now(), system.value, tenantId.value).filter(
     (row) => (!kind || row.kind === kind) && (!siteId.value || row.site.siteId === siteId.value),
   )
@@ -948,26 +993,37 @@ function listOverdue(url) {
 function capacity() {
   if (failModes.has('capacity'))
     return fail(503, 'APP_CHANNEL_SCHEMA_NOT_MIGRATED', '夹具模拟：App 渠道迁移未部署。')
-  const platform = (code, available, waiting, inProgress, weeklyCapacity, weeklyDemand) => ({
-    capacity: {
-      platform: code,
-      available,
-      activeBindings: available ? 3 : 0,
-      expectedUncollected: Math.max(0, weeklyDemand - weeklyCapacity),
-      measuredWeekly: available ? weeklyCapacity : null,
-      medianTaskSeconds: available ? 96 : null,
-      rateLimitWeekly: weeklyCapacity + 200,
-      taskDurationSamples: available ? 42 : 0,
-      weeklyCapacity,
-      weeklyDemand,
-    },
-    queue: { platformCode: code, waiting, inProgress },
-  })
+  const row = (code, channel, waiting, inProgress, weeklyCapacity, weeklyDemand, state = {}) => {
+    const available = state.available ?? true
+    return {
+      platformKey: code,
+      channel,
+      paused: Boolean(state.pauseReason),
+      pauseReason: state.pauseReason ?? null,
+      capacity: {
+        platform: code,
+        available,
+        activeBindings: available ? 3 : 0,
+        expectedUncollected: Math.max(0, weeklyDemand - weeklyCapacity),
+        measuredWeekly: available ? weeklyCapacity : null,
+        medianTaskSeconds: available ? 96 : null,
+        rateLimitWeekly: weeklyCapacity + 200,
+        taskDurationSamples: available ? 42 : 0,
+        weeklyCapacity,
+        weeklyDemand,
+      },
+      queue: { platformCode: code, waiting, inProgress },
+    }
+  }
   return ok([
-    platform('doubao', true, 37, 2, 1800, 2100),
-    platform('qwen', true, 8, 0, 1200, 640),
-    platform('deepseek', true, 0, 1, 900, 300),
-    platform('kimi', false, 3, 0, 0, 150),
+    row('doubao', 'app', 37, 2, 1800, 2100),
+    row('doubao', 'web', 0, 0, 600, 0),
+    row('deepseek', 'app', 0, 1, 900, 300),
+    row('deepseek', 'web', 4, 1, 700, 0),
+    row('qwen', 'web', 6, 1, 1200, 640),
+    row('qwen', 'app', 8, 0, 900, 0, { pauseReason: 'challenge_required' }),
+    row('ernie', 'web', 2, 0, 500, 150),
+    row('ernie', 'app', 0, 0, 0, 0, { available: false }),
   ])
 }
 function pool(now) {

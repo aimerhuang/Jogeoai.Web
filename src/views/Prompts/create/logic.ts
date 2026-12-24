@@ -1,9 +1,9 @@
 // 「新增监测问题」弹窗的纯函数：文本规范化（与后端 ManagementStore 保持一致）、批量导入解析、
 // 品牌词预判、候选归组、已选清单去重与提交体构建、额度与预估提示。
 
-import type { Schema } from '@/types'
-import { MODEL_GROUPS, MODEL_GROUP_LABEL, modelGroupOf, type ModelGroup } from '@/utils/modelGroup'
-import { ANSWER_MODES, buildMonitoringMatrix, isAndroidTarget } from '@/views/Team/Brands/logic'
+import type { CollectionPlatform, SitePlatform } from '@/api/collection'
+import { MODEL_GROUPS, MODEL_GROUP_LABEL, type ModelGroup } from '@/utils/modelGroup'
+import { resolveModelName } from '@/utils/modelName'
 import type { MonitoringEstimate, ScopeTarget } from './types'
 
 export const KEYWORD_MAX = 20
@@ -404,24 +404,31 @@ export function formatCredits(value: number | string | null | undefined) {
 
 /**
  * 创建后立即采集这一轮的检测数、积分与缺口：等于预估中「本次新增」的每轮检测与积分
- * （新增提问 × 有效单元格 × 采样数，不看频率是否到期）；缺口按当前余额计算，只提示，不阻止创建。
+ * （不看频率是否到期）；缺口按当前余额计算，只提示，不阻止创建。
+ * partial：积分不够采完，但国内平台可按剩余积分先采一部分（国外平台积分不足时整批不采）。
  */
-export function instantCollectionEstimate(estimate: MonitoringEstimate | null) {
+export function instantCollectionEstimate(
+  estimate: MonitoringEstimate | null,
+  includesDomestic = false,
+) {
   if (!estimate) return null
   const checks = Number(estimate.addedChecksPerRound) || 0
   const amount = Number(estimate.addedCreditsPerRound) || 0
   const available = Number(estimate.availableCredits) || 0
-  return { checks, credits: amount, shortfall: Math.max(0, amount - available) }
+  const shortfall = Math.max(0, amount - available)
+  const partial = shortfall > 0 && includesDomestic && available >= Number(estimate.unitPrice)
+  return { checks, credits: amount, shortfall, partial }
 }
 
 export const BLOCKER_TEXT: Record<string, string> = {
-  MONITORING_TOO_LARGE: `每个品牌最多监测 ${MONITORING_PROMPT_MAX} 个问题，每轮最多 ${CHECKS_PER_ROUND_MAX} 次检测`,
+  MONITORING_TOO_LARGE: `每个品牌最多监测 ${MONITORING_PROMPT_MAX} 个问题，国外平台每轮最多 ${CHECKS_PER_ROUND_MAX} 次检测`,
   PLAN_LIMIT_EXCEEDED: '超出套餐提问额度',
-  MONITORING_TARGETS_REQUIRED: '请至少选择一个可用的 AI 平台',
+  // 只在没有启用或没有选择任何平台时返回；平台暂不可用、提问不能采集都不会触发。
+  MONITORING_TARGETS_REQUIRED: '请至少选择一个 AI 平台',
 }
 
 export function blockerText(code: string) {
-  return BLOCKER_TEXT[code] ?? code
+  return BLOCKER_TEXT[code] ?? '当前无法创建，请稍后再试或联系管理员'
 }
 
 /** 已有提问中出现最多的语言；并列时取先出现的；没有提问时返回 fallback。 */
@@ -438,23 +445,21 @@ export function dominantLocale(prompts: readonly { locale: string }[], fallback:
   return best
 }
 
-/** 平台范围选择器的模式标签：同一模型两种模式都启用时才区分。 */
-export const SCOPE_MODE_TAGS = { fast: '快速', deep: '深度' } as const
-
-/** 勾选一个平台：只加入该项（去重），不联动其他目标。 */
+/** 勾选一个平台：只加入该项（去重）。 */
 export function selectScopeTarget(selected: readonly string[], key: string): string[] {
   return [...new Set([...selected, key])]
 }
 
-/** 平台范围项的名称：手机 App 加后缀「 App」，网页端加后缀「 网页」。 */
-export function scopeTargetLabel(target: ScopeTarget): string {
-  const name =
-    target.channel === 'app'
-      ? `${target.displayName} App`
-      : target.channel === 'web'
-        ? `${target.displayName} 网页`
-        : target.displayName
-  return target.modeTag ? `${name}（${target.modeTag}）` : name
+/** 每条提问在这些平台上一轮的检测次数与积分：不计暂不可用的平台；不采国内的提问不计国内平台。 */
+export function scopeCost(targets: readonly ScopeTarget[], skipDomestic = false) {
+  let checks = 0
+  let credits = 0
+  for (const target of targets) {
+    if (!target.available || (skipDomestic && target.group === 'domestic')) continue
+    checks += target.checksPerPrompt
+    credits += target.checksPerPrompt * target.creditsPerAnswer
+  }
+  return { checks, credits }
 }
 
 /** 平台范围分组：国内大模型在前、国外大模型在后，组内保持传入顺序；空组不返回。 */
@@ -469,30 +474,35 @@ export function groupScopeTargets(
 }
 
 /**
- * 站点目标 → 平台范围选择项：与品牌监控弹窗共用「模型 × 回答模式」矩阵，只列品牌已启用、
- * 可参与每日监控且有 targetKey 的单元格（安卓目标忽略）；每项带国内 / 国外分组，界面按组列出。
- * 同一模型同时启用快速 / 深度时各占一项并带模式标签，选择值仍是 targetKey。
+ * 品牌监控配置 → 平台范围选择项：只列已启用、且在平台目录中的平台，每个平台一项。
+ * 已启用但暂不可用的平台照常列出、可以选择，否则部分选择时会漏存，平台恢复后也不采集；
+ * 不在目录中的（全系统停用或套餐不含）不列出，服务端会保留它们已有的范围。
  */
-export function scopeTargetsFrom(items: readonly Schema<'CollectionTargetView'>[]): ScopeTarget[] {
-  const enabled = items.filter(
-    (item) =>
-      item.enabled && item.targetKey && item.monitoringEligible === true && !isAndroidTarget(item),
-  )
-  const matrix = buildMonitoringMatrix(enabled, { configVersion: 0, items: enabled })
-  return matrix.flatMap((row) => {
-    const modes = ANSWER_MODES.filter(
-      (mode) => row.cells[mode].enabled && row.cells[mode].targetKey,
-    )
-    return modes.map((mode) => ({
-      targetKey: row.cells[mode].targetKey!,
-      displayName: row.label,
-      engine: row.engine,
-      rowKey: row.rowKey,
-      channel: row.channel,
-      group: modelGroupOf(row.engine, row.provider),
-      availability: row.available ? 'available' : 'unavailable',
-      mode,
-      modeTag: modes.length > 1 ? SCOPE_MODE_TAGS[mode] : null,
+export function scopeTargetsFrom(
+  platforms: readonly SitePlatform[],
+  catalog: readonly Pick<CollectionPlatform, 'platformKey'>[],
+): ScopeTarget[] {
+  const listed = new Set(catalog.map((platform) => platform.platformKey))
+  return platforms
+    .filter((platform) => platform.enabled && listed.has(platform.platformKey))
+    .map((platform) => ({
+      platformKey: platform.platformKey,
+      displayName: resolveModelName(platform.platformKey, platform.displayName),
+      group: platform.group,
+      available: platform.available,
+      creditsPerAnswer: Number(platform.creditsPerAnswer) || 0,
+      checksPerPrompt: Number(platform.checksPerPrompt) || 1,
     }))
-  })
+}
+
+/**
+ * 新增提问提交的平台范围：选中列出的全部平台时省略，由服务端存为「全部平台」。选择器不列全系统停用的平台，
+ * 若照列出的逐个提交，服务端会因为少了它们而存成自定义范围，以后新启用的平台就不会自动包含。
+ */
+export function creationScope(
+  selected: readonly string[],
+  targets: readonly Pick<ScopeTarget, 'platformKey'>[],
+): string[] | undefined {
+  const all = targets.length > 0 && targets.every((item) => selected.includes(item.platformKey))
+  return all ? undefined : [...selected]
 }

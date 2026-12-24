@@ -8,13 +8,16 @@ import {
   type Terminal,
 } from '@/api/collectorDevices'
 import { ApiError, errorMessage } from '@/utils/request'
-import { filterGroups, groupDevices, summarize, type DeviceFilter } from './logic'
+import { bindingKinds, filterGroups, groupDevices, summarize, type DeviceFilter } from './logic'
 
 export function useDevicesPage() {
   const nodes = shallowRef<Terminal[]>([])
   const devices = shallowRef<Device[]>([])
   // 当前的采集参数：用来标出终端自报间隔是否已生效、推算「近期未上报」的阈值。读不到时保持 null，页面按默认间隔处理。
   const runtimeSettings = shallowRef<RuntimeSettings | null>(null)
+  // 全部绑定只用来推断终端类型（App 模拟器 / 网页节点）；读不到时保留上一次的结果，称呼退回「设备」。
+  const allBindings = shallowRef<Binding[]>([])
+  const kinds = computed(() => bindingKinds(allBindings.value))
   const filter = ref<DeviceFilter>('all')
   const groups = computed(() => groupDevices(nodes.value, devices.value))
   const filtered = computed(() => filterGroups(groups.value, filter.value))
@@ -86,6 +89,12 @@ export function useDevicesPage() {
         if (!request.signal.aborted) runtimeSettings.value = value
       })
       .catch(() => {})
+    api
+      .bindings(undefined, request.signal)
+      .then((rows) => {
+        if (!request.signal.aborted) allBindings.value = rows
+      })
+      .catch(() => {})
     try {
       const [ns, ds] = await Promise.all([api.nodes(request.signal), api.devices(request.signal)])
       if (request.signal.aborted) return
@@ -153,6 +162,7 @@ export function useDevicesPage() {
     filter,
     filtered,
     totals,
+    kinds,
     runtimeSettings,
     selected,
     bindings,

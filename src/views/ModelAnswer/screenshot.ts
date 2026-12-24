@@ -2,7 +2,7 @@ import { getCurrentScope, onScopeDispose, shallowRef } from 'vue'
 import type { Schema } from '@/types'
 import { ApiError, errorMessage } from '@/utils/request'
 
-/** 回答详情里的长截图存证（迁移 086；不是 App 回答或未迁移时为 null）。 */
+/** 回答详情里的长截图存证（迁移 086；这条回答没有存证能力或未迁移时为 null，页面不显示截图入口）。 */
 export type ScreenshotView = Schema<'AppScreenshotView'>
 
 /**

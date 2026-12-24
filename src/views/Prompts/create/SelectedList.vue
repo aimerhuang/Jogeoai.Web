@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { Trash2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { domesticNotice, domesticPromptIssue } from '../domesticEligibility'
 import GroupPicker from './GroupPicker.vue'
 import {
   SELECTED_ISSUE_TEXT,
@@ -13,20 +14,32 @@ import {
   type GroupRef,
   type SelectedPrompt,
 } from './logic'
+import type { ScopeTarget } from './types'
 
 /**
- * 已选问题清单：平铺，每行可改文字、分组、类型或移除。
+ * 已选问题清单：平铺，每行可改文字、分组、类型或移除；不能采集国内平台的逐条提示原因，不阻止创建。
  * 分组从品牌已有分组（含空分组）与本批将新建的分组中选，也可输入新名；选「默认」即等于提问句，改提问句时默认分组跟着变。
  */
 const props = defineProps<{
   locale: string
   groups: readonly GroupRef[]
   existingKeys: ReadonlySet<string>
+  /** 当前所选的 AI 平台，决定国内平台提示的措辞。 */
+  targets: readonly ScopeTarget[]
 }>()
 const items = defineModel<SelectedPrompt[]>({ required: true })
 
 const issues = computed(() => selectedIssues(items.value, props.locale, props.existingKeys))
 const pendingNames = computed(() => pendingGroupNames(items.value))
+
+const domesticNotices = computed(
+  () =>
+    new Map(
+      items.value
+        .filter((item) => item.content.trim())
+        .map((item) => [item.key, domesticNotice(domesticPromptIssue(item.content), props.targets)]),
+    ),
+)
 
 const isDefaultGroup = (item: SelectedPrompt) => item.groupName === groupNameFrom(item.content)
 
@@ -98,6 +111,9 @@ function remove(key: string) {
         </div>
         <p v-if="issues.get(item.key)" class="mt-1 text-xs text-destructive">
           {{ SELECTED_ISSUE_TEXT[issues.get(item.key)!] }}
+        </p>
+        <p v-if="domesticNotices.get(item.key)" class="mt-1 text-xs text-amber-700">
+          {{ domesticNotices.get(item.key) }}
         </p>
       </li>
     </ul>

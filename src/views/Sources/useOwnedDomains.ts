@@ -15,7 +15,7 @@ export interface OwnedDomainsOptions {
 
 /**
  * 自有域名列表与写操作。增删成功的响应就是刷新后的列表，先直接替换（拿到新的 configVersion），再按 GET 的
- * 统计口径（collectionScope=all）重读一次：写接口返回的统计不带采集范围，与 GET 可能不同。版本冲突（409 CONFIG_VERSION_CONFLICT）
+ * 统计口径重读一次。版本冲突（409 CONFIG_VERSION_CONFLICT）
  * 时重新读取列表并把错误抛给调用方提示。刷新时保留旧数据（不闪空），失败只在没有数据时显示错误页。
  * 卸载（含换品牌整页重建）后迟到的响应一律忽略。
  */

@@ -6,8 +6,8 @@
 // - GET / PUT /admin/system-settings/monitoring-round-times（需 SUBSCRIPTION_FIXTURE_ADMIN=1，否则 403 ADMIN_REQUIRED）：
 //   PUT 顺序与后端一致：请求体为空 400 INVALID_REQUEST → 格式 400 MONITORING_ROUND_TIMES_INVALID → 未迁移 503 →
 //   原因超长 400 INVALID_REASON → expectedUpdatedAt 不一致 409 MONITORING_ROUND_TIMES_CONFLICT → 值没变 200（计数 0，不写审计）→
-//   保存并写一条审计。对齐计数为夹具值：2 个计划（主计划、App 计划）乘以夹具品牌数 2；调整 3 个 App 任务。
-// - 团队夹具（tests/team-fixture.mjs）按这里的当前时刻计算下一轮时隙与 App 下一次时隙。
+//   保存并写一条审计。对齐计数为夹具值：2 个计划（主计划、国内平台计划）乘以夹具品牌数 2；调整 3 个国内平台任务。
+// - 团队夹具（tests/team-fixture.mjs）按这里的当前时刻计算下一轮时隙。
 //
 // 环境变量（在冒烟服务器进程上设置）：
 //   SYSTEM_SETTINGS_FIXTURE_TIMES=10:30              初始每日监控时刻；缺省为默认值 12:01 且「尚未修改过」

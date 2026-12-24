@@ -1,8 +1,8 @@
-// 任务监控顶部状态条：Cloro key 池（GET /providers/cloro/pool）与 App 队列容量（GET /admin/collector-app/capacity）。
+// 任务监控顶部状态条：Cloro key 池（GET /providers/cloro/pool）与采集容量（GET /admin/collector-app/capacity）。
 // 两个接口互不影响：任何一个失败只在各自的位置显示「暂时无法获取」，不挡页面其余部分。
 // 进入页面、手动刷新、每 60 秒各请求一次；页面隐藏时定时器到点不请求也不排下一次，重新可见时立即请求。
 import { onScopeDispose, ref, shallowRef } from 'vue'
-import { adminMonitoringApi, type AppCapacityQueue, type CloroPool } from '@/api/adminMonitoring'
+import { adminMonitoringApi, type CloroPool, type CollectionCapacity } from '@/api/adminMonitoring'
 import { isAuthStop, STATUS_POLL_MS } from './logic'
 
 export interface StatusSource<T> {
@@ -14,7 +14,7 @@ export interface StatusSource<T> {
 
 export interface MonitoringStatusDeps {
   pool?: (signal: AbortSignal) => Promise<CloroPool>
-  capacity?: (signal: AbortSignal) => Promise<AppCapacityQueue[]>
+  capacity?: (signal: AbortSignal) => Promise<CollectionCapacity[]>
   isVisible?: () => boolean
   subscribeVisibility?: (handler: () => void) => () => void
 }
@@ -30,7 +30,7 @@ function defaultSubscribe(handler: () => void): () => void {
 export function useMonitoringStatus(deps: MonitoringStatusDeps = {}) {
   const isVisible = deps.isVisible ?? defaultVisible
   const pool = shallowRef<StatusSource<CloroPool>>({ data: null, loading: false, error: false })
-  const capacity = shallowRef<StatusSource<AppCapacityQueue[]>>({
+  const capacity = shallowRef<StatusSource<CollectionCapacity[]>>({
     data: null,
     loading: false,
     error: false,

@@ -3,8 +3,8 @@
 // 回答本身由 answer-records-fixture.mjs 统一维护（含本文件追加的口碑回答），保证下钻后的列表计数与口碑页一致。
 //
 // 场景开关 REPUTATION_FIXTURE_SCENARIO（冒烟服务器进程的环境变量）：
-//   normal（默认）     —— 7 个平台：豆包 API / 网页同时出现、Gemini 全部判定中、Google AI Overview 未提及本品牌，
-//                        豆包网页只有 2 条（样本不足），每 5 天 / 7 天各有无样本日期（趋势断线）
+//   normal（默认）     —— 每个平台一项：豆包有三种历史来源（合并为一项）、Copilot 全部判定中、
+//                        Google AI Overview 未提及本品牌，Kimi 只有 2 条（样本不足），有几天没有样本（趋势断线）
 //   low                —— 大部分已提及回答改为判定中：KPI 样本不足、环比「对比数据不足」、部分覆盖
 //   partial            —— 一半已判定回答改为判定中：情感覆盖率 < 80%，「部分覆盖」
 //   empty              —— 口碑接口没有任何有效回答（只影响口碑接口，回答记录不变）
@@ -38,7 +38,8 @@ const PROMPTS = [
 // p11 只有竞品回答 → questionsWithoutData（NO_MENTIONS）。
 const COMPETITOR_PROMPT = ['p11', '管道内窥镜，下水道摄像头，下水道内窥镜有哪些做的好的厂家']
 
-const PLATFORMS = [
+// provider / captureMode 是夹具内部的历史来源标记（豆包故意有多种），不出现在接口响应里。
+const SOURCES = [
   {
     provider: 'cloro',
     engine: 'chatgpt',
@@ -61,7 +62,7 @@ const PLATFORMS = [
     captureMode: 'scraped',
     profile: ['positive', 'neutral', 'positive', 'neutral', 'negative'],
   },
-  // Copilot 目标已停用，但历史回答仍在：只有判定中 → platformsWithoutData（NOT_CLASSIFIED）。
+  // Copilot 已停用，但历史回答仍在：只有判定中 → platformsWithoutData（NOT_CLASSIFIED）。
   {
     provider: 'cloro',
     engine: 'copilot',
@@ -103,6 +104,14 @@ const PLATFORMS = [
     profile: ['neutral', 'neutral', 'positive', 'neutral', 'unknown', 'neutral', 'positive'],
     perDay: 2,
   },
+  // 只有 2 条已判定回答 → 样本不足。
+  {
+    provider: 'web_collector',
+    engine: 'kimi',
+    captureMode: 'scraped',
+    profile: ['positive', 'negative'],
+    days: [1, 2],
+  },
 ]
 const TERMS = {
   positive: ['性价比高', '成像清晰', '售后响应快', '操作简单', '自平衡稳定', '定位精准'],
@@ -114,10 +123,7 @@ const RATIONALE = {
   neutral: ['FACTUAL_DESCRIPTION', 'MIXED_VIEW'],
   negative: ['CRITICISM', 'RISK_WARNING', 'UNFAVORABLE_COMPARISON'],
 }
-// 无样本日期：近 30 天内按 5 天、7 天各留空。
-if (process.env.TEAM_FIXTURE_CLORO_ANDROID === '1') {
-  PLATFORMS.push({ provider: 'cloro', engine: 'google-ai-mode', captureMode: 'scraped', device: 'android', profile: ['neutral', 'positive'] })
-}
+// 无样本日期：这些天所有平台都没有回答。
 const GAP_DAYS = new Set([3, 9, 16, 24])
 
 function answerFor(state, seed) {
@@ -173,7 +179,7 @@ function buildRecords() {
   const records = []
   for (let daysAgo = 0; daysAgo <= 34; daysAgo++) {
     if (GAP_DAYS.has(daysAgo)) continue
-    PLATFORMS.forEach((platform, index) => {
+    SOURCES.forEach((platform, index) => {
       if (platform.days ? !platform.days.includes(daysAgo) : (daysAgo * 7 + index * 3) % 4 === 0)
         return
       for (let variant = 0; variant < (platform.perDay ?? 1); variant++)
@@ -193,7 +199,6 @@ function buildRecord(platform, index, daysAgo, variant) {
   const base = {
     checkId: `chk-rep-${String(daysAgo).padStart(2, '0')}-${index}-${variant}`,
     engine: platform.engine,
-    device: platform.device,
     provider: platform.provider,
     captureMode: platform.captureMode,
     modelVersion: 'fixture-model-v1',
@@ -371,15 +376,9 @@ export function normalizeTermParam(value) {
 
 const tokens = new Map()
 
-export function registerReportSnapshot(params, token = `report-${randomUUID()}`) {
+export function registerReportSnapshot(params, token = `v3.report-${randomUUID()}`) {
   tokens.set(token, { filter: explicitFilter(params), query: new URLSearchParams(params), expiresAt: Date.now() + TOKEN_TTL })
   return token
-}
-
-export function reportScopeMatches(record, scope) {
-  const channel = record.provider === 'app_collector' ? 'app' :
-    ['domestic_collector', 'cloro'].includes(record.provider) ? 'web' : 'api'
-  return scope ? scope === 'all' || scope === channel : channel !== 'app'
 }
 
 const listOf = (params, key) =>
@@ -388,23 +387,16 @@ const listOf = (params, key) =>
     .flatMap((value) => value.split(','))
     .map((value) => value.trim())
     .filter(Boolean)
-// 与后端 AllSourcesFilter 一致：未传 provider / captureMode 时为全部来源；其余缺省为空列表。
-const ALL = '*'
+// 参与快照比对的显式筛选；旧链接的采集渠道参数忽略，不参与比对。
 function explicitFilter(params) {
-  const sorted = (key, fallback) => {
-    const list = listOf(params, key)
-    return list.length ? [...new Set(list.map((v) => v.toLowerCase()))].sort().join(',') : fallback
-  }
+  const sorted = (key) =>
+    [...new Set(listOf(params, key).map((v) => v.toLowerCase()))].sort().join(',')
   return {
     from: params.get('from') ? new Date(params.get('from')).toISOString() : null,
     to: params.get('to') ? new Date(params.get('to')).toISOString() : null,
     timeZone: params.get('timeZone') || null,
-    collectionScope: params.get('collectionScope'),
-    device: params.get('device'),
-    provider: sorted('provider', ALL),
-    engine: sorted('engine', ''),
-    captureMode: sorted('captureMode', ALL),
-    promptId: sorted('promptId', ''),
+    engine: sorted('engine'),
+    promptId: sorted('promptId'),
   }
 }
 /** 回答列表复用口碑令牌：未知 / 过期 → 409；显式筛选与快照不同 → 400（同后端 MatchesExplicitFilter）。 */
@@ -512,10 +504,7 @@ function toFacts(records, window, filter, timeZone) {
       return (
         captured >= window.from &&
         captured < window.to &&
-        (!filter.providers.length || filter.providers.includes(record.provider)) &&
         (!filter.engines.length || filter.engines.includes(record.engine)) &&
-        (!filter.device || (record.device === 'android') === (filter.device === 'android')) &&
-        (!filter.captureModes.length || filter.captureModes.includes(record.captureMode)) &&
         (!filter.promptIds.length || filter.promptIds.includes(record.promptId))
       )
     })
@@ -527,10 +516,7 @@ function toFacts(records, window, filter, timeZone) {
         promptText: record.promptSnapshot,
         capturedAt: record.capturedAt,
         localDate: localDate(record.capturedAt, timeZone),
-        provider: record.provider,
-        engine: record.engine,
-        captureMode: record.captureMode,
-        platformKey: `${record.provider}|${record.engine}|${record.captureMode}`,
+        platformKey: record.engine,
         state: reputation.state,
         rationaleCode: reputation.rationaleCode,
         terms: reputation.terms.map(([text, polarity]) => ({
@@ -543,44 +529,29 @@ function toFacts(records, window, filter, timeZone) {
     })
 }
 
-// brand-a 已启用目标中能进入分析筛选的（captureMode 为 api / scraped；国内目标登记为 consumer_web，与后端一样不在候选里）。
-const CONFIGURED = [
-  ['cloro', 'chatgpt', 'scraped'],
-  ['cloro', 'gemini', 'scraped'],
-  ['cloro', 'google-ai-overview', 'scraped'],
-  ['doubao_api', 'doubao', 'api'],
-]
+/** 未传 configured 时的已启用平台；冒烟服务传入团队夹具里 brand-a 实际启用的平台。 */
+const DEFAULT_CONFIGURED = ['doubao', 'chatgpt', 'gemini', 'google-ai-overview']
 
-function platforms(facts, filter, overall) {
-  const identities = new Map()
-  for (const fact of facts)
-    if (!identities.has(fact.platformKey))
-      identities.set(fact.platformKey, [fact.provider, fact.engine, fact.captureMode])
-  for (const [provider, engine, captureMode] of CONFIGURED) {
-    if (filter.providers.length && !filter.providers.includes(provider)) continue
-    if (filter.engines.length && !filter.engines.includes(engine)) continue
-    if (filter.captureModes.length && !filter.captureModes.includes(captureMode)) continue
-    const key = `${provider}|${engine}|${captureMode}`
-    if (!identities.has(key)) identities.set(key, [provider, engine, captureMode])
-  }
+/** 平台 = 有回答的平台 ∪ 已启用平台，每个平台一项。 */
+function platforms(facts, filter, overall, configured) {
+  const keys = new Set([
+    ...facts.map((fact) => fact.platformKey),
+    ...configured.filter((key) => !filter.engines.length || filter.engines.includes(key)),
+  ])
   const withData = []
   const without = []
-  for (const [key, [provider, engine, captureMode]] of [...identities].sort((a, b) =>
-    ordinal(a[0], b[0]),
-  )) {
+  for (const key of [...keys].sort(ordinal)) {
     const rows = facts.filter((fact) => fact.platformKey === key)
     const s = score(rows)
     if (s.classified > 0) {
-      withData.push({ key, provider, engine, captureMode, score: s })
+      withData.push({ key, score: s })
       continue
     }
     const eligible = rows.some((fact) => fact.state !== 'not_applicable')
     without.push({
       platformKey: key,
-      provider,
-      engine,
-      captureMode,
-      displayName: engine,
+      engine: key,
+      displayName: key,
       reason: !eligible ? 'NO_ANSWERS' : s.mentioned === 0 ? 'NO_MENTIONS' : 'NOT_CLASSIFIED',
     })
   }
@@ -592,10 +563,8 @@ function platforms(facts, filter, overall) {
     .sort((a, b) => b.score.classified - a.score.classified || ordinal(a.key, b.key))
     .map((p) => ({
       platformKey: p.key,
-      provider: p.provider,
-      engine: p.engine,
-      captureMode: p.captureMode,
-      displayName: p.engine,
+      engine: p.key,
+      displayName: p.key,
       score: p.score,
       healthDifference:
         p.score.health === null || overall.health === null ? null : p.score.health - overall.health,
@@ -708,18 +677,22 @@ function trend(facts, dates) {
 
 // ---------- 路由 ----------
 
-const SHARED_KEYS = new Set([
+// 旧链接的采集渠道参数：后端忽略，不参与筛选也不报错。
+const LEGACY_KEYS = new Set([
   'collectionScope',
+  'provider',
+  'captureMode',
+  'channel',
   'device',
+  'evidenceClass',
+])
+const SHARED_KEYS = new Set([
   'from',
   'to',
   'timeZone',
-  'provider',
   'engine',
   'country',
   'locale',
-  'captureMode',
-  'evidenceClass',
   'promptId',
   'promptVersionId',
   'tag',
@@ -738,11 +711,17 @@ const error = (status, code, message) => ({ status, body: { error: { code, messa
 let expiredOnce = REPUTATION_SCENARIO === 'expired'
 
 /** GET /sites/brand-a/analytics/reputation → { status, body }；其余路由返回 null。 */
-export function handleReputation(method, path, url, { records }) {
+export function handleReputation(
+  method,
+  path,
+  url,
+  { records, configured = DEFAULT_CONFIGURED },
+) {
   if (method !== 'GET' || path !== '/sites/brand-a/analytics/reputation') return null
   const params = url.searchParams
   for (const key of params.keys())
-    if (!SHARED_KEYS.has(key)) return error(400, 'INVALID_FILTER', `不支持的筛选参数：${key}。`)
+    if (!SHARED_KEYS.has(key) && !LEGACY_KEYS.has(key))
+      return error(400, 'INVALID_FILTER', `不支持的筛选参数：${key}。`)
   const view = (params.get('view') || 'range').trim().toLowerCase()
   if (view !== 'range' && view !== 'day')
     return error(400, 'INVALID_FILTER', 'view 仅支持 range 或 day。')
@@ -773,14 +752,10 @@ export function handleReputation(method, path, url, { records }) {
     return error(400, 'INVALID_FILTER', '当日数据（view=day）的时间范围必须恰好是一个当地自然日。')
 
   const filter = {
-    providers: listOf(params, 'provider'),
     engines: listOf(params, 'engine'),
-    captureModes: listOf(params, 'captureMode'),
-    device: params.get('device'),
     promptIds: listOf(params, 'promptId'),
   }
-  const scope = params.get('collectionScope') ?? tokens.get(token)?.filter.collectionScope
-  const source = REPUTATION_SCENARIO === 'empty' ? [] : records.filter((record) => reportScopeMatches(record, scope))
+  const source = REPUTATION_SCENARIO === 'empty' ? [] : records
   const current = toFacts(source, { from, to }, filter, timeZone)
   const previousFrom = from - (to - from)
   const previous = toFacts(source, { from: previousFrom, to: from }, filter, timeZone)
@@ -811,7 +786,7 @@ export function handleReputation(method, path, url, { records }) {
               (overall.negativeRate.value - previousScore.negativeRate.value) * 100,
             unavailableReason: null,
           }
-  const platformResult = platforms(current, filter, overall)
+  const platformResult = platforms(current, filter, overall, configured)
   const dates = []
   if (view === 'range')
     for (let day = localFrom; day < localTo; day = addDays(day, 1)) dates.push(day)
@@ -821,7 +796,7 @@ export function handleReputation(method, path, url, { records }) {
     unknownReasons[fact.rationaleCode ?? 'UNSPECIFIED'] =
       (unknownReasons[fact.rationaleCode ?? 'UNSPECIFIED'] ?? 0) + 1
 
-  const snapshotToken = token || `rep-snap-${randomUUID()}`
+  const snapshotToken = token || `v3.rep-snap-${randomUUID()}`
   const asOf = new Date(now).toISOString()
   if (!token) registerReportSnapshot(params, snapshotToken)
   const today = localDate(now, timeZone)
@@ -842,17 +817,12 @@ export function handleReputation(method, path, url, { records }) {
         asOf,
         expiresAt: new Date(tokens.get(snapshotToken)?.expiresAt ?? now + TOKEN_TTL).toISOString(),
         filters: {
-          collectionScope: scope,
           from: new Date(from).toISOString(),
           to: new Date(to).toISOString(),
           timeZone,
-          providers: filter.providers,
           engines: filter.engines,
           countries: [],
           locales: [],
-          captureModes: filter.captureModes,
-          ...(filter.device && { devices: [filter.device] }),
-          evidenceClasses: [],
           promptIds: filter.promptIds,
           promptVersionIds: [],
           tags: [],

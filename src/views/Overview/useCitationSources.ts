@@ -1,7 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import {
   citationDomainsApi,
-  snapshotScope,
   type CitationDomainPage,
   type CitationMeta,
   type CitationSummary,
@@ -173,7 +172,6 @@ export function useCitationSources(deps: CitationSourceDependencies) {
         deps.siteId(),
         {
           snapshotToken: meta.snapshotToken,
-          collectionScope: snapshotScope(meta),
           q: filters.value.q || undefined,
           websiteCategory: filters.value.websiteCategory || undefined,
           cursor,
@@ -249,7 +247,6 @@ export function useCitationSources(deps: CitationSourceDependencies) {
           from: window.from,
           to: window.to,
           timeZone: window.timeZone,
-          collectionScope: 'all',
           engine: engines.length ? [...engines] : undefined,
         },
         controller.signal,

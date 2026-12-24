@@ -182,7 +182,6 @@ export function tenantSitesLink(tenantId: string) {
 
 // ---------- 筛选（与 URL 同步） ----------
 
-export type AppFilter = 'yes' | 'no' | null
 export interface TenantFilters {
   /** 搜索词；整串是 GUID 时按租户 ID 精确匹配。 */
   q: string
@@ -193,7 +192,6 @@ export interface TenantFilters {
   days: number
   /** 已通过格式校验的成员邮箱，或空串。 */
   memberEmail: string
-  app: AppFilter
 }
 export const EMPTY_FILTERS: TenantFilters = {
   q: '',
@@ -202,7 +200,6 @@ export const EMPTY_FILTERS: TenantFilters = {
   expiry: null,
   days: DEFAULT_DAYS,
   memberEmail: '',
-  app: null,
 }
 
 /** 与后端 NormalizeEmail 的主要规则一致：恰好一个 @、域名带点、不以点结尾、无空白、最长 320。 */
@@ -234,7 +231,7 @@ export function normalizeFilters(filters: TenantFilters): TenantFilters {
   }
 }
 
-/** 路由 query：q、status、plan、expiry、days（仅即将到期且非默认）、member、app=1|0；默认值不写。 */
+/** 路由 query：q、status、plan、expiry、days（仅即将到期且非默认）、member；默认值不写。 */
 export function filtersToQuery(input: TenantFilters): Record<string, string> {
   const filters = normalizeFilters(input)
   const query: Record<string, string> = {}
@@ -245,10 +242,9 @@ export function filtersToQuery(input: TenantFilters): Record<string, string> {
   if (filters.expiry === 'expiring' && filters.days !== DEFAULT_DAYS)
     query.days = String(filters.days)
   if (filters.memberEmail) query.member = filters.memberEmail
-  if (filters.app) query.app = filters.app === 'yes' ? '1' : '0'
   return query
 }
-/** 从 URL 还原；未知状态、未知到期取值、非法邮箱、超范围天数、非 0/1 的 app 一律丢弃。 */
+/** 从 URL 还原；未知状态、未知到期取值、非法邮箱、超范围天数与已取消的条件一律丢弃。 */
 export function filtersFromQuery(query: Record<string, unknown>): TenantFilters {
   const text = (value: unknown) => (typeof value === 'string' ? value : '')
   return normalizeFilters({
@@ -258,7 +254,6 @@ export function filtersFromQuery(query: Record<string, unknown>): TenantFilters 
     expiry: isExpiry(query.expiry) ? query.expiry : null,
     days: parseDays(query.days) ?? DEFAULT_DAYS,
     memberEmail: text(query.member),
-    app: query.app === '1' ? 'yes' : query.app === '0' ? 'no' : null,
   })
 }
 export function filtersKey(filters: TenantFilters): string {
@@ -281,7 +276,6 @@ export function buildQuery(input: TenantFilters): AdminTenantQuery {
   if (filters.expiry === 'expiring' && filters.days !== DEFAULT_DAYS)
     query.expiringWithinDays = filters.days
   if (filters.memberEmail) query.memberEmail = filters.memberEmail
-  if (filters.app) query.appChannelOpen = filters.app === 'yes'
   return query
 }
 
@@ -413,7 +407,7 @@ export function actionSpec(
         description: `确认恢复${tenant}？`,
         notes: [
           '从下一个到期的时隙起自动继续，不自动补采冻结期间错过的时隙。',
-          '频率低于每天的 App 目标会补采一次当前周期，按正常规则扣一次积分。',
+          '频率低于每天的国内平台会补采一次当前周期，按正常规则扣一次积分。',
         ],
         confirmText: '恢复',
         destructive: false,

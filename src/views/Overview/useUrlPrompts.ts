@@ -1,4 +1,3 @@
-import type { CollectionScope } from '@/utils/collectionScope'
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { citationDomainsApi, type CitationUrlPromptBreakdown } from '@/api/citationDomains'
 import { citationFailure, citationNeedsRefresh } from '@/utils/citationDomains'
@@ -8,7 +7,6 @@ import { incompatible } from './useCitationSources'
 export interface UrlPromptDependencies {
   siteId: () => string
   /** 文章排行同一快照；为空表示不请求。 */
-  collectionScope?: () => CollectionScope | undefined
   snapshotToken: () => string
   /** 选中行的 urlHash；面板关闭或没有行时为空串（取消在途请求并清空）。 */
   urlHash: () => string
@@ -62,7 +60,7 @@ export function useUrlPrompts(deps: UrlPromptDependencies) {
     try {
       const result = await api.urlPrompts(
         siteId,
-        { snapshotToken, collectionScope: deps.collectionScope?.(), urlHash, engine: engine || undefined },
+        { snapshotToken, urlHash, engine: engine || undefined },
         current.signal,
       )
       if (disposed || id !== generation) return

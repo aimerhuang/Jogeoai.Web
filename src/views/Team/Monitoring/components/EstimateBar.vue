@@ -3,63 +3,48 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { CircleHelp, Loader2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import type { Schema } from '@/types'
+import type { TargetsEstimate } from '@/api/collection'
 import { formatNumber } from '@/utils/format'
-import { useMonitoringRoundTimes } from '@/composables/useMonitoringRoundTimes'
 import {
-  appShortPlatforms,
+  capacityNote,
   creditPeriod,
   estimateBlockers,
+  estimateBreakdown,
   estimateCredits,
   formatRuns,
   perPeriod,
-  webShortPlatforms,
+  promptNotes,
   type MatrixSummary,
   type MonitoringFrequency,
 } from '../../monitoringMatrix'
-import { estimateBreakdown } from '../../monitoringCards'
 import { TEAM_MONITORING_TEXT } from '../logic'
-
-type BrandEstimate = Schema<'MonitoringTargetsEstimateView'>
 
 /**
  * 「③ 预计消耗」吸底条：按所选频率的周期（保留 1 位小数，抵消每周积分的 2 位舍入）显示「预计消耗 约 X 积分/天（/3天、/周）」和一个问号；
- * 悬停、聚焦或点击问号打开消耗列表（官方接口与国外大模型、国内手机 App、国内网页端各自的积分，同一周期）；手机 App 与网页端
- * 按全部需求预估，设备或网页账号产能不足的平台在列表下方提示「未采到的不扣积分」。
+ * 鼠标悬停、键盘聚焦或点击问号打开消耗列表（按国内 / 国外大模型合计，同一周期），列表下方说明未计入的提问与采集能力不足的平台。
  * 余额缺口与阻断项仍直接显示在条上。只接收与当前草稿一致的预估（过期结果由调用方置空）；
  * 失败显示「预估暂不可用」与重试，不阻止保存；只读时不请求预估。
  */
 const props = defineProps<{
   readonly: boolean
-  /** 当前草稿的本地汇总（已选项、App 项、每条提问每周执行次数）。 */
+  /** 当前草稿的本地汇总（已选平台数、每条提问每周检测次数）。 */
   summary: MatrixSummary
   /** 监测设置区所选频率，决定显示周期。 */
   frequency: MonitoringFrequency
-  estimate: BrandEstimate | null
+  estimate: TargetsEstimate | null
   loading: boolean
   failed: boolean
 }>()
 const emit = defineEmits<{ retry: [] }>()
 
-/** 余额 / 缺口 / 积分。 */
-const roundTimes = useMonitoringRoundTimes()
-const money = computed(() =>
-  props.estimate ? estimateCredits(props.estimate, roundTimes.value) : null,
-)
+const money = computed(() => (props.estimate ? estimateCredits(props.estimate) : null))
 const brandBlockers = computed(() => estimateBlockers(props.estimate?.blockers))
 const unit = computed(() => creditPeriod(props.frequency).unit)
 const period = (weekly: number) => perPeriod(weekly, props.frequency)
 
-/** 消耗列表：有国内手机 App 或网页端时依次拆成「官方接口与国外大模型」「国内手机 App」「国内网页端」，否则只有第一行。 */
-const rows = computed(() => (money.value ? estimateBreakdown(props.estimate, props.summary) : []))
-/** 手机 App 设备产能不足的平台：App 积分按全部需求预估，这些平台排不到的检测不扣积分。 */
-const shortPlatforms = computed(() =>
-  props.summary.enabledAppCount > 0 ? appShortPlatforms(props.estimate) : [],
-)
-/** 网页端账号产能不足的平台：同样按全部需求预估，未采到的不扣积分。 */
-const webShort = computed(() =>
-  props.summary.enabledWebCount > 0 ? webShortPlatforms(props.estimate) : [],
-)
+const rows = computed(() => estimateBreakdown(props.estimate))
+const notes = computed(() => promptNotes(props.estimate))
+const capacity = computed(() => capacityNote(props.estimate))
 
 const showFigures = computed(
   () => props.summary.enabledCount > 0 && !props.readonly && money.value !== null,
@@ -69,12 +54,22 @@ const shortfall = computed(() =>
   showFigures.value && money.value && money.value.shortfall > 0 ? money.value.shortfall : 0,
 )
 
-// ---------- 问号悬浮卡片：悬停、聚焦或点击打开，移入卡片时保持打开 ----------
+// ---------- 问号悬浮卡片：鼠标悬停、键盘聚焦或点击打开，移入卡片时保持打开 ----------
+// 触屏轻点也会产生进入与聚焦事件；若在那时就打开，随后的点击会立即把它关掉，所以只认鼠标悬停与键盘聚焦。
 const detailsOpen = ref(false)
 let closeTimer: ReturnType<typeof setTimeout> | undefined
 function openDetails() {
   clearTimeout(closeTimer)
   detailsOpen.value = true
+}
+function onPointerEnter(event: PointerEvent) {
+  if (event.pointerType === 'mouse') openDetails()
+}
+function onPointerLeave(event: PointerEvent) {
+  if (event.pointerType === 'mouse') closeDetailsSoon()
+}
+function onFocus(event: FocusEvent) {
+  if ((event.currentTarget as HTMLElement).matches(':focus-visible')) openDetails()
 }
 function closeDetailsSoon() {
   clearTimeout(closeTimer)
@@ -118,9 +113,9 @@ onBeforeUnmount(() => clearTimeout(closeTimer))
             type="button"
             class="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             aria-label="积分消耗明细"
-            @mouseenter="openDetails"
-            @mouseleave="closeDetailsSoon"
-            @focus="openDetails"
+            @pointerenter="onPointerEnter"
+            @pointerleave="onPointerLeave"
+            @focus="onFocus"
           >
             <CircleHelp class="size-4" aria-hidden="true" />
           </button>
@@ -128,31 +123,24 @@ onBeforeUnmount(() => clearTimeout(closeTimer))
         <PopoverContent
           side="top"
           align="start"
-          class="w-64 p-3 text-sm"
-          @mouseenter="openDetails"
-          @mouseleave="closeDetailsSoon"
+          class="w-72 p-3 text-sm"
+          @pointerenter="onPointerEnter"
+          @pointerleave="onPointerLeave"
           @open-auto-focus.prevent
         >
           <ul aria-label="积分消耗列表" class="space-y-1.5 tabular-nums">
-            <li v-for="row in rows" :key="row.label" class="flex justify-between gap-4">
+            <li v-for="row in rows" :key="row.group" class="flex justify-between gap-4">
               <span class="text-muted-foreground">{{ row.label }}</span>
               <span>{{ formatNumber(period(row.weekly), 1) }} 积分/{{ unit }}</span>
             </li>
           </ul>
-          <p
-            v-if="shortPlatforms.length"
-            class="mt-2 border-t pt-2 text-xs leading-relaxed text-amber-700"
+          <div
+            v-if="notes.length || capacity"
+            class="mt-2 space-y-1 border-t pt-2 text-xs leading-relaxed tabular-nums"
           >
-            {{ shortPlatforms.join('、') }}
-            当前设备产能不足，部分检测可能采不到；未采到的不扣积分，实际消耗可能低于预计。
-          </p>
-          <p
-            v-if="webShort.length"
-            class="mt-2 border-t pt-2 text-xs leading-relaxed text-amber-700"
-          >
-            {{ webShort.join('、') }}
-            网页账号产能不足，部分检测可能采不到；未采到的不扣积分，实际消耗可能低于预计。
-          </p>
+            <p v-for="note in notes" :key="note" class="text-muted-foreground">{{ note }}</p>
+            <p v-if="capacity" class="text-amber-700">{{ capacity }}</p>
+          </div>
         </PopoverContent>
       </Popover>
 

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { CollectionScope } from '@/utils/collectionScope'
-
 import { computed, watch } from 'vue'
 import { ExternalLink, Loader2 } from 'lucide-vue-next'
 import type { CitationUrl } from '@/api/citationDomains'
@@ -34,7 +32,6 @@ const props = defineProps<{
   open: boolean
   siteId: string
   /** 文章排行当前快照。 */
-  collectionScope?: CollectionScope
   snapshotToken: string
   /** 抽屉选中的平台芯片；空串为全部平台。 */
   engine: string
@@ -49,7 +46,6 @@ const emit = defineEmits<{
 const prompts = useUrlPrompts({
   siteId: () => props.siteId,
   snapshotToken: () => props.snapshotToken,
-  collectionScope: () => props.collectionScope,
   urlHash: () => (props.open && props.row ? props.row.urlHash : ''),
   engine: () => props.engine,
 })

@@ -122,7 +122,6 @@ function summary(overrides: Partial<MonitoringSummary> = {}): MonitoringSummary 
     siteId: SITE_ID,
     snapshotExpiresAt: null,
     snapshotToken: null,
-    sourceGroups: {},
     trend: [],
     ...overrides,
   }
@@ -632,15 +631,17 @@ describe('详情状态流（假接口）', () => {
 })
 
 describe('推荐渠道', () => {
-  it('模型筛选首项为全部模型，并按引擎去重', () => {
+  it('模型筛选首项为全部模型，其余每个平台一项', () => {
     expect(
       channelEngineOptions([
-        { targetId: 't1', engine: 'doubao', displayName: '豆包', locale: 'zh-CN' },
-        { targetId: 't2', engine: 'doubao', displayName: '豆包', locale: 'en-US' },
-        { targetId: 't3', engine: ' ', displayName: '空', locale: 'zh-CN' },
-        { targetId: 't4', engine: 'chatgpt', displayName: 'ChatGPT', locale: 'zh-CN' },
-      ] as unknown as Parameters<typeof channelEngineOptions>[0]).map((option) => option.value),
-    ).toEqual(['', 'doubao', 'chatgpt'])
+        { platformKey: 'doubao', displayName: '豆包' },
+        { platformKey: 'chatgpt', displayName: 'chatgpt' },
+      ]),
+    ).toEqual([
+      { value: '', label: '全部模型' },
+      { value: 'doubao', label: '豆包' },
+      { value: 'chatgpt', label: 'ChatGPT' },
+    ])
     expect(channelEngineOptions(undefined)).toEqual([{ value: '', label: '全部模型' }])
   })
 

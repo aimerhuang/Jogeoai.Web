@@ -269,21 +269,20 @@ const findTag = (id) => tagList().find((tag) => tag.tagId === id)
 const normalizeName = (value) =>
   value.normalize('NFKC').trim().split(/\s+/).filter(Boolean).join(' ').toLowerCase()
 
-// 与 /sites/brand-a/targets 夹具相同（CollectionTargetView）。
-const target = (targetId, engine, displayName, enabled) => ({
+// 品牌的平台：每个平台一项，不区分采集渠道。
+const target = (targetId, platformKey, displayName, enabled) => ({
   targetId,
-  engine,
-  provider: 'cloro',
+  platformKey,
+  engine: platformKey,
   displayName,
   enabled,
-  country: 'US',
-  locale: 'zh-CN',
-  captureMode: 'api',
-  evidenceClass: 'api_response',
-  availability: 'available',
-  answerCapability: 'full',
-  citationCapability: 'full',
-  searchQueryCapability: 'full',
+})
+/** 对外的目标平台（ArticleTargetSummary）：targetId 是提交时使用的不透明标识。 */
+const targetView = ({ targetId, platformKey, engine, displayName }) => ({
+  targetId,
+  platformKey,
+  engine,
+  displayName,
 })
 const TARGETS = [
   target('t1', 'chatgpt', 'ChatGPT', true),
@@ -293,21 +292,9 @@ const TARGETS = [
   target('t5', 'tencent_yuanbao', 'tencent_yuanbao', true),
   target('t6', 'deepseek', 'deepseek', true),
   target('t7', 'google-ai-overview', 'google-ai-overview', true),
-  ...(process.env.TEAM_FIXTURE_CLORO_ANDROID === '1'
-    ? [{ ...target('t7-android', 'google-ai-overview', 'google-ai-overview', true), device: 'android' }]
-    : []),
-  {
-    ...target('t8', 'deepseek', 'DeepSeek', true),
-    provider: 'domestic_collector',
-    captureMode: 'consumer_web',
-    evidenceClass: 'observed_surface',
-    country: 'CN',
-  },
 ]
 const targetById = (id) => TARGETS.find((item) => item.targetId === id)
-const ENABLED_ENGINES = [
-  ...new Set(TARGETS.filter((item) => item.enabled).map((item) => item.engine)),
-]
+const ENABLED_ENGINES = TARGETS.filter((item) => item.enabled).map((item) => item.platformKey)
 
 // ---------- URL 规范化（ArticleSourceReader.NormalizeAndValidate + DetailedAnalyticsRules.NormalizeUrl） ----------
 
@@ -704,7 +691,7 @@ function discoveryOf(article) {
     ? {
         checkId: link.discoveredCheckId,
         discoveredAt: link.discoveredAt,
-        provider: link.discoveredProvider ?? 'cloro',
+        platformKey: link.discoveredEngine ?? 'chatgpt',
         engine: link.discoveredEngine ?? 'chatgpt',
       }
     : null
@@ -731,14 +718,7 @@ const basisView = (task) => ({
   batchId: task.batchId,
   status: task.status,
   prompt: promptSummary(task),
-  targets: task.targets.map((item) => ({
-    targetId: item.targetId,
-    provider: item.provider,
-    engine: item.engine,
-    displayName: item.displayName,
-    country: item.country,
-    locale: item.locale,
-  })),
+  targets: task.targets.map(targetView),
   strategy: task.strategy,
   lengthProfile: task.lengthProfile,
   style: task.style,
@@ -1124,7 +1104,6 @@ function newLink(article, fields) {
     disabledAt: fields.disabledAt ?? null,
     discoveredCheckId: fields.discoveredCheckId ?? null,
     discoveredAt: fields.discoveredAt ?? null,
-    discoveredProvider: fields.discoveredProvider ?? null,
     discoveredEngine: fields.discoveredEngine ?? null,
   }
   links.push(link)
@@ -1150,9 +1129,6 @@ function seedObservations(article, link, count, fromMs, toMs, used = new Set()) 
       linkId: link.linkId,
       url: link.urlNormalized,
       engine: check.engine,
-      provider: 'cloro',
-      captureMode: 'api',
-      evidenceClass: 'api_response',
       locale: 'zh-CN',
       country: 'CN',
       promptId: check.promptId,
@@ -1573,7 +1549,6 @@ function seedArticles() {
     createdAt: iso(a13Created),
     discoveredCheckId: seedId('d4000000', 13),
     discoveredAt: iso(a13Created),
-    discoveredProvider: 'cloro',
     discoveredEngine: 'chatgpt',
   })
   seedObservations(a13, a13Link, 3, a13Created, T0, new Set())
@@ -1595,7 +1570,6 @@ function seedArticles() {
     createdAt: iso(a14Created),
     discoveredCheckId: seedId('d4000000', 14),
     discoveredAt: iso(a14Created),
-    discoveredProvider: 'cloro',
     discoveredEngine: 'gemini',
   })
 }
@@ -2247,7 +2221,7 @@ function catalog() {
 }
 function options() {
   return {
-    targets: TARGETS,
+    targets: TARGETS.filter((item) => item.enabled).map(targetView),
     prompts: livePrompts(),
     articleTags: tagList(),
     languages: ['zh-CN', 'en-US'],
@@ -2851,12 +2825,11 @@ function monitoringSummary(params) {
   const events = monitoringRows(articleId, snapshot)
   const eligible = checksBetween(snapshot.from, snapshot.to).length
   const trend = new Map()
-  const sourceGroups = {}
+  const engineGroups = {}
   const domains = new Map()
   for (const row of events) {
     trend.set(localDate(row.capturedAt), (trend.get(localDate(row.capturedAt)) ?? 0) + 1)
-    const source = `${row.provider}|${row.captureMode}|${row.evidenceClass}`
-    sourceGroups[source] = (sourceGroups[source] ?? 0) + 1
+    engineGroups[row.engine] = (engineGroups[row.engine] ?? 0) + 1
     domains.set(row.domain, (domains.get(row.domain) ?? 0) + 1)
   }
   return {
@@ -2880,7 +2853,7 @@ function monitoringSummary(params) {
     trend: [...trend.entries()]
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([date, citationCount]) => ({ date, citationCount })),
-    sourceGroups,
+    engineGroups,
     domainRankings: [...domains.entries()]
       .map(([domain, citationEvents]) => {
         const registered = publications.filter(
@@ -2974,7 +2947,7 @@ function monitoringEvidence(params) {
       checkId: row.checkId,
       promptId: row.promptId,
       promptSnapshot: row.promptSnapshot,
-      provider: row.provider,
+      platformKey: row.engine,
       engine: row.engine,
       locale: row.locale,
       country: row.country,
@@ -3072,12 +3045,9 @@ function analyticsFilter(snapshot) {
     from: iso(snapshot.from),
     to: iso(snapshot.to),
     timeZone: snapshot.timeZone,
-    providers: ['cloro', 'domestic_collector'],
     engines: snapshot.engines,
     countries: [],
     locales: [],
-    captureModes: ['api', 'scraped'],
-    evidenceClasses: ['api_response', 'observed_surface', 'unknown'],
     promptIds: [],
     promptVersionIds: [],
     tags: [],
@@ -3834,7 +3804,6 @@ const SOURCE_SORTS = [
   'published_desc',
   'published_asc',
 ]
-const COLLECTION_SCOPES = ['all', 'app', 'api', 'web']
 const canonicalDomain = (value) => {
   const host = String(value ?? '')
     .trim()
@@ -3930,12 +3899,6 @@ function sourceRow(link, headers, engine = null) {
     },
   }
 }
-function readCollectionScope(bind) {
-  const scope = bind.raw('collectionScope')
-  if (scope !== null && !COLLECTION_SCOPES.includes(scope.toLowerCase()))
-    fail(400, 'INVALID_FILTER', '采集渠道仅支持 all、app、api 或 web。')
-  return scope?.toLowerCase() ?? null
-}
 function listSources(params, headers) {
   const bind = binder(params)
   const cited = bind.raw('cited') === null ? null : bind.bool('cited')
@@ -3948,7 +3911,6 @@ function listSources(params, headers) {
   const lastCitedDays = bind.raw('lastCitedDays') === null ? null : bind.int('lastCitedDays', 0)
   const rawLimit = bind.int('limit', 20)
   bind.finish()
-  const collectionScope = readCollectionScope(bind)
   if (lastCitedDays !== null && ![7, 30, 90].includes(lastCitedDays))
     fail(400, 'INVALID_FILTER', '最近被引仅支持 7、30 或 90 天。')
   if (rawLimit < 1 || rawLimit > 100) fail(400, 'INVALID_FILTER', '每页数量必须为 1–100。')
@@ -3961,7 +3923,7 @@ function listSources(params, headers) {
   const sort = (params.get('sort') ?? 'last_cited_desc').trim().toLowerCase()
   if (!SOURCE_SORTS.includes(sort)) fail(400, 'INVALID_FILTER', '信源排序方式无效。')
   const scope = sha256(
-    JSON.stringify({ q, cited, ownership, sourceKind, lastCitedDays, engine, sort, collectionScope }),
+    JSON.stringify({ q, cited, ownership, sourceKind, lastCitedDays, engine, sort }),
   )
 
   if (SOURCES_TOO_LARGE)
@@ -4275,11 +4237,7 @@ function sourceImportParseExcel(body, headers) {
   })
 }
 
-function ownedDomainList(params) {
-  if (params) {
-    const bind = binder(params)
-    readCollectionScope(bind)
-  }
+function ownedDomainList() {
   const active = sourceLinks().filter((link) => link.ownershipMatch === true)
   const rowsOf = (domain) =>
     active.filter((link) => matchedDomainOf(link.urlNormalized) === domain)
@@ -5117,7 +5075,7 @@ function route(method, path, url, body, headers) {
   if (rest === '/source-imports/template' && method === 'GET') return sourceImportTemplate(headers)
   if (rest === '/source-imports/parse-excel' && method === 'POST')
     return sourceImportParseExcel(body, headers)
-  if (rest === '/owned-domains' && method === 'GET') return ok(ownedDomainList(params))
+  if (rest === '/owned-domains' && method === 'GET') return ok(ownedDomainList())
   if (rest === '/owned-domains' && method === 'POST') return addOwnedDomain(body, headers)
   if ((match = /^\/owned-domains\/([^/]+)$/.exec(rest))) {
     const domain = decodeURIComponent(match[1])

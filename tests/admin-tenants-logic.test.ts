@@ -127,7 +127,7 @@ const row = (overrides: Partial<AdminTenant> = {}): AdminTenant => ({
 })
 
 describe('筛选与 URL', () => {
-  it('默认值不写进 URL；app 用 1 / 0；搜索词去首尾空白', () => {
+  it('默认值不写进 URL；搜索词去首尾空白', () => {
     expect(filtersToQuery(EMPTY_FILTERS)).toEqual({})
     expect(hasFilters(EMPTY_FILTERS)).toBe(false)
     expect(
@@ -138,7 +138,6 @@ describe('筛选与 URL', () => {
           planCode: 'pro',
           expiry: 'expired',
           memberEmail: 'li@example.com',
-          app: 'no',
         }),
       ),
     ).toEqual({
@@ -147,7 +146,6 @@ describe('筛选与 URL', () => {
       plan: 'pro',
       expiry: 'expired',
       member: 'li@example.com',
-      app: '0',
     })
   })
   it('days 只在「即将到期」时写入，且默认值 7 不写', () => {
@@ -169,18 +167,17 @@ describe('筛选与 URL', () => {
         expiry: 'soon',
         days: '30',
         member: 'not-an-email',
-        app: 'true',
       }),
     ).toEqual(filters({ q: 'a' }))
     expect(filtersFromQuery({ expiry: 'expiring', days: '91' }).days).toBe(7)
     expect(filtersFromQuery({ expiry: 'expiring', days: '0' }).days).toBe(7)
     expect(filtersFromQuery({ expiry: 'expiring', days: '1.5' }).days).toBe(7)
     expect(filtersFromQuery({ expiry: 'expiring', days: '90' }).days).toBe(90)
+    // 旧链接的 App 渠道条件（app=1 / 0）已取消，忽略且不算作筛选。
     expect(
       filtersFromQuery({ status: 'frozen', plan: 'free_trial', member: 'A@b.co', app: '1' }),
-    ).toEqual(
-      filters({ status: 'frozen', planCode: 'free_trial', memberEmail: 'A@b.co', app: 'yes' }),
-    )
+    ).toEqual(filters({ status: 'frozen', planCode: 'free_trial', memberEmail: 'A@b.co' }))
+    expect(hasFilters(filtersFromQuery({ app: '0' }))).toBe(false)
     expect([...filtersFromQuery({ q: '租'.repeat(250) }).q]).toHaveLength(200)
   })
   it('请求参数：搜索词整串是 GUID 时发 tenantId 而不是 q', () => {
@@ -191,7 +188,7 @@ describe('筛选与 URL', () => {
     expect(buildQuery(filters({ q: TENANT.slice(0, 20) }))).toEqual({ q: TENANT.slice(0, 20) })
     expect(buildQuery(filters({ q: 'tenant-a' }))).toEqual({ q: 'tenant-a' })
   })
-  it('请求参数：expiringWithinDays 只随「即将到期」发送，默认 7 不发；appChannelOpen 为布尔值', () => {
+  it('请求参数：expiringWithinDays 只随「即将到期」发送，默认 7 不发', () => {
     expect(buildQuery(filters({ expiry: 'expiring' }))).toEqual({ expiry: 'expiring' })
     expect(buildQuery(filters({ expiry: 'expiring', days: 14 }))).toEqual({
       expiry: 'expiring',
@@ -199,16 +196,12 @@ describe('筛选与 URL', () => {
     })
     expect(buildQuery(filters({ expiry: 'expired', days: 14 }))).toEqual({ expiry: 'expired' })
     expect(
-      buildQuery(
-        filters({ status: 'active', planCode: 'basic', memberEmail: 'a@b.co', app: 'yes' }),
-      ),
+      buildQuery(filters({ status: 'active', planCode: 'basic', memberEmail: 'a@b.co' })),
     ).toEqual({
       status: 'active',
       planCode: 'basic',
       memberEmail: 'a@b.co',
-      appChannelOpen: true,
     })
-    expect(buildQuery(filters({ app: 'no' }))).toEqual({ appChannelOpen: false })
   })
   it('天数只接受 1–90 的整数', () => {
     expect(parseDays('1')).toBe(1)
@@ -365,11 +358,11 @@ describe('操作的预判与确认文案', () => {
       actionSpec({ kind: 'freeze' }, detail({ tenantId: 'tenant-a' }), 'tenant-a').notes,
     ).toHaveLength(5)
   })
-  it('恢复团队说明不自动补采，低频 App 目标补采一次', () => {
+  it('恢复团队说明不自动补采，低频国内平台补采一次', () => {
     const text = actionSpec({ kind: 'unfreeze' }, detail({ status: 'frozen' }), null).notes.join('')
     expect(text).toContain('从下一个到期的时隙起自动继续')
     expect(text).toContain('不自动补采冻结期间错过的时隙')
-    expect(text).toContain('频率低于每天的 App 目标会补采一次当前周期')
+    expect(text).toContain('频率低于每天的国内平台会补采一次当前周期')
   })
   it('改角色写明新旧角色和转移所有权的做法', () => {
     const spec = actionSpec({ kind: 'role', userId: USER, role: 'owner' }, detail(), null)

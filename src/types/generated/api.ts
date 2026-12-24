@@ -2447,7 +2447,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 列出已迁移的采集渠道开关：显示名、说明、是否开启、最后修改人与时间，以及已启用该渠道目标的活动品牌数。 */
+        /** 列出已迁移的采集渠道开关：显示名、说明、是否开启、最后修改人与时间，以及受该开关影响的活动品牌数。 */
         get: {
             parameters: {
                 query?: never;
@@ -3022,7 +3022,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 每个 App 平台的周容量（限速上限、实测产能、周容量、周需求、预计排不到）与当前队列（待领取数、进行中数）。 */
+        /** 每个「平台 + 渠道」的周容量（限速上限、实测产能、周容量、周需求、预计排不到）、当前队列（待领取数、进行中数）与是否已暂停。 */
         get: {
             parameters: {
                 query?: never;
@@ -3032,7 +3032,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 每个平台一行，按平台顺序。 */
+                /** @description 每个平台的每个渠道一行：按平台顺序，同一平台先 App 后网页端。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -4462,12 +4462,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 列出平台的暂停及入口状态。旧平台间隔和每日上限固定为 0 和 null，均不参与派单。answerModeControl 是平台的深度思考开关，
+         * 列出各平台在一个渠道上的暂停及入口状态。旧平台间隔和每日上限固定为 0 和 null，均不参与派单。answerModeControl 是平台的深度思考开关，
          *     answerModeCapableBindings 是该平台声明了回答模式切换、此刻可用的绑定数（开关打开后只有这些绑定领得到该平台的任务）；未执行迁移 075 时为 false 和 0。
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description 渠道：app（默认）或 web。 */
+                    channel?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -4483,6 +4486,17 @@ export interface paths {
                         "application/json": components["schemas"]["AppPlatformStateView"][];
                         "text/json": components["schemas"]["AppPlatformStateView"][];
                         "text/plain": components["schemas"]["AppPlatformStateView"][];
+                    };
+                };
+                /** @description 渠道取值错误（INVALID_CHANNEL）。 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MonitoringAnswerErrorResponse"];
+                        "text/json": components["schemas"]["MonitoringAnswerErrorResponse"];
+                        "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
                     };
                 };
                 /** @description 未登录（AUTHENTICATION_REQUIRED）。 */
@@ -4793,10 +4807,16 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 运营暂停平台：之后该平台的领取返回 platform_paused。已暂停（含验证熔断）时不做修改，保留原来的暂停原因。 */
+        /**
+         * 运营暂停一个平台的一个渠道：App 与网页端分别暂停。之后该渠道的领取返回 platform_paused，新任务改用另一个可用的渠道，两个都不可用时不生成任务；
+         *     正在采集的任务照常结束。已暂停（含 App 的验证熔断）时不做修改，保留原来的暂停原因。
+         */
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description 渠道：app（默认）或 web。 */
+                    channel?: string;
+                };
                 header?: never;
                 path: {
                     /** @description 平台代码，例如 doubao。 */
@@ -4817,7 +4837,7 @@ export interface paths {
                         "text/plain": components["schemas"]["AppPlatformChange"];
                     };
                 };
-                /** @description 不是 App 平台（INVALID_PLATFORM）。 */
+                /** @description 不是已知平台（INVALID_PLATFORM），或渠道取值错误（INVALID_CHANNEL）。 */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -4841,6 +4861,17 @@ export interface paths {
                 };
                 /** @description 不是系统管理员（ADMIN_REQUIRED）。 */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MonitoringAnswerErrorResponse"];
+                        "text/json": components["schemas"]["MonitoringAnswerErrorResponse"];
+                        "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
+                    };
+                };
+                /** @description 网页端的平台暂停所需的迁移 093 未部署（PLATFORM_ROUTE_SCHEMA_NOT_MIGRATED）。 */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4867,10 +4898,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 解除平台的暂停（运营暂停或验证熔断）；验证熔断的计数从这一刻重新开始。未暂停时不做修改。 */
+        /** 解除一个平台在一个渠道上的暂停（运营暂停，或 App 的验证熔断）；验证熔断的计数从这一刻重新开始。未暂停时不做修改。 */
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description 渠道：app（默认）或 web。 */
+                    channel?: string;
+                };
                 header?: never;
                 path: {
                     /** @description 平台代码。 */
@@ -4891,7 +4925,7 @@ export interface paths {
                         "text/plain": components["schemas"]["AppPlatformChange"];
                     };
                 };
-                /** @description 不是 App 平台（INVALID_PLATFORM）。 */
+                /** @description 不是已知平台（INVALID_PLATFORM），或渠道取值错误（INVALID_CHANNEL）。 */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -4915,6 +4949,17 @@ export interface paths {
                 };
                 /** @description 不是系统管理员（ADMIN_REQUIRED）。 */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MonitoringAnswerErrorResponse"];
+                        "text/json": components["schemas"]["MonitoringAnswerErrorResponse"];
+                        "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
+                    };
+                };
+                /** @description 网页端的平台暂停所需的迁移 093 未部署（PLATFORM_ROUTE_SCHEMA_NOT_MIGRATED）。 */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4942,7 +4987,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 运营代表租户把一条提问排除出 App 渠道：从下一个尚未展开的周期起不再生成 App 任务，API 渠道不受影响。
+         * 运营代表租户排除一条提问的国内平台采集：从下一个尚未展开的周期起，任何国内平台（App 与网页端）都不再生成它的任务，国外平台不受影响。
          *     排除记录本身只追加、不删除；另外追加一条审计事件（只含标识，不含提问原文或原因）。
          */
         post: {
@@ -5044,7 +5089,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 撤销一条提问生效中的 App 渠道排除；记录保留，只写入撤销人和撤销时间，另外追加一条审计事件。 */
+        /** 撤销一条提问生效中的国内平台排除；记录保留，只写入撤销人和撤销时间，另外追加一条审计事件。 */
         post: {
             parameters: {
                 query?: never;
@@ -5121,7 +5166,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 按任务标识追溯一条 App 采集任务：任务当前的状态与最终结果，以及每一次尝试（按租约版本升序）所在的节点、设备、绑定与账号代号、
+         * 按任务标识追溯一条 App 或网页端采集任务（转备用前后两个渠道的尝试都在）：任务当前的状态与最终结果，以及每一次尝试（按租约版本升序）所在的节点、设备、绑定与账号代号、
          *     是否已发题与发题时间、失败原因，以及哪一次的结果被接受。只读；不含提问原文或回答内容。
          */
         get: {
@@ -5169,7 +5214,7 @@ export interface paths {
                         "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
                     };
                 };
-                /** @description 任务不存在，或不是 App 渠道的任务（APP_TASK_NOT_FOUND）。 */
+                /** @description 任务不存在，或不是 App 与网页节点的采集任务（APP_TASK_NOT_FOUND）。 */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -6013,15 +6058,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 补采今日：对所有用到该模型的活动品牌（与列表 affectedBrands 同口径，排除内部系统租户）逐个判断，当前周期已到定时采集时间、
-         *     且该模型有应采但没采到的组合时，按渠道各补采一次，只含该模型的组合：先 API（整轮积分够才建运行，按每日监控口径扣费），
-         *     再 App（本周期还开着的任务原地重新下发为立即可领取；已作废或没有任务的组合在余额够这批组合的预计积分时排入补采；
-         *     设备正在采的跳过、计入「正在采集中」；暂停的平台照常下发并提示），最后网页端（国内大模型网页端，对全部租户开放；只重新下发从未发出的任务，
-         *     可能已发出但没采到的先按未采集收尾、退回积分再新建任务重问；新组合须有「组合数 × 10」积分；只有网页端目标的文心 API / App 部分为 notApplicable）。
-         *     积分不够的渠道不补、不预留，结果标 CREDIT_INSUFFICIENT；
-         *     团队冻结、套餐不含该模型、监控暂停、还没到定时采集时间、定时采集进行中、该模型已采到等情况跳过并给出原因码。
+         * 补采今日：对所有用到该模型的活动品牌（与列表 affectedBrands 同口径，排除内部系统租户）逐个判断，只补该模型当前周期还没有采到结果的组合，
+         *     每个品牌返回一组结果。本周期还没结束的任务只重新下发，正在采集的跳过，都已结束且未采到或没有任务的组合新排队；余额须覆盖全部新组合，
+         *     不足时该品牌不补、不预留，结果为 CREDIT_INSUFFICIENT。平台暂不可用（PLATFORM_UNAVAILABLE）、团队冻结、套餐不含该模型、监控暂停、
+         *     还没到定时采集时间、定时采集进行中、该模型已采到等情况跳过并给出原因码。
          *     不限次数：每次按当时状态重新检查；带同一个 Idempotency-Key 重试时返回该键已发起的补采（replayed），不带时每次调用都是新的一次。
-         *     同步执行、逐品牌顺序处理。本次新发起、新排队或重新下发了补采时写一条后台审计记录（collection.model_backfill_today，摘要只含计数）。
+         *     同步执行、逐品牌顺序处理。本次新排队或重新下发了补采时写一条后台审计记录（collection.model_backfill_today，摘要只含计数）。
          *     未知模型 404 MODEL_NOT_FOUND；模型当前停用 400 MODEL_DISABLED；原因超过 500 字符 400 INVALID_REASON；
          *     幂等键长度不在 8–191 之间 400 INVALID_IDEMPOTENCY_KEY。
          */
@@ -6126,16 +6168,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 全局补采：一次查遍全部活动品牌（活动或冻结团队下、有任一启用的 API、App 或网页端监控目标，排除内部系统租户）的全部启用平台，
-         *     当前周期没有采到结果的组合都重新下发，不受采集端状态影响。逐品牌顺序处理、同步返回：API 渠道补今天失败或未生成的组合
-         *     （整轮积分够才建运行，按每日监控口径扣费）；App 渠道把本周期还开着的任务（排队未领取、失败等待重试、重试预算暂停、租约已过期）
-         *     原地重新下发为立即可领取（不新建任务、不新增积分预留），为已作废或没有任务的组合排入补采（余额须覆盖这批组合的预计积分，领取时逐条预留），
-         *     设备正在采的组合跳过并计入「正在采集中」，暂停的平台照常下发并在结果里提示。App 渠道按平台当前频率的周期判断（3天1次、1周1次的平台
-         *     本周期已采到就不补，本周期还没开始的不补）。网页端渠道（对全部租户开放，「网页采集」开关关闭时不适用）同一口径，但只把从未发出的任务
-         *     原地重新下发；可能已发出但没采到的（租约过期未提交、已发送或发送状态未知）先按未采集收尾并退回积分，再新建任务重问一次；新组合的余额须覆盖
-         *     「组合数 × 10」，不足时只跳过该品牌的网页端部分（WebQueued / WebRequeued 单独计数）。余额不足、团队冻结、监控暂停或未开启、渠道未开放、定时采集进行中等按原因码跳过，
-         *     不影响其他品牌。不限次数：每次按当时状态重新检查；请求头 Idempotency-Key 必填，超时后用同一个键重试不会重复下发。
-         *     实际发起、排队或重新下发了补采时写一条后台审计记录（collection.global_backfill_today，摘要只含计数）。
+         * 全局补采：一次查遍全部活动品牌（活动或冻结团队下、有任一启用的监控平台，排除内部系统租户）的全部启用平台，补采当前周期还没有采到结果的
+         *     「提问 × 平台」组合，不受采集端状态影响。逐品牌顺序处理、同步返回，每个品牌一组结果：国内平台任一渠道采到就不补，本周期还没结束的任务
+         *     只重新下发（不新建，也不另扣积分），可能已发出但没有结果的转备用渠道或重新下发，都已结束且未采到或没有任务的组合新排队，主备渠道都不可用的平台
+         *     不新排队；国外平台补今天失败或未生成的组合。正在采集的跳过。国内按平台当前频率的周期判断（3天1次、1周1次的平台本周期已采到就不补，
+         *     本周期还没开始的不补）。国内与国外分开判断余额，须覆盖该部分的全部新组合，不足时该部分整体跳过（另一部分已提交时 status 为 partial）。
+         *     团队冻结、监控暂停或未开启、定时采集进行中等按原因码跳过，不影响其他品牌。不限次数：每次按当时状态重新检查；请求头 Idempotency-Key 必填，
+         *     超时后用同一个键重试不会重复下发。实际排队或重新下发了补采时写一条后台审计记录（collection.global_backfill_today，摘要只含计数）。
          *     未登录 401、非系统管理员 403，权限校验先于其他校验；缺少幂等键 400 IDEMPOTENCY_KEY_REQUIRED，长度不符 400 INVALID_IDEMPOTENCY_KEY，
          *     原因超过 500 字符 400 INVALID_REASON。
          */
@@ -6227,7 +6266,7 @@ export interface paths {
                     cursor?: string;
                     /** @description 是否包含系统租户，默认 false。 */
                     includeSystemTenants?: boolean;
-                    /** @description 计划类型：daily（每日监控）、app（App 渠道）、web（网页端计划）、custom（自定义计划）。 */
+                    /** @description 计划类型：daily（每日监控主计划）、domestic（国内平台计划）、app 与 web（已退役，只出现在历史时隙）、custom（自定义计划）。 */
                     kind?: string;
                     /** @description 每页数量，1–100，默认 50。 */
                     limit?: number | string;
@@ -6305,8 +6344,8 @@ export interface paths {
         };
         /**
          * 任务大盘概览：实时部分（排队中、执行中、规则解析与口碑判定的分析中、进行中的轮次与租户、最早排队时间）与窗口部分
-         *     （已完成、失败、未采集、成功率、桌面网页采集器失败的任务数、失败原因前 10），两部分都按 Provider 与模型分组。
-         *     排队中、执行中的判定与租户侧「任务透视」相同；不套用模型显示开关和渠道开关，Cloro 移动网页的检测并入 cloro 分组。
+         *     （已完成、失败、未采集、成功率、桌面网页采集器失败的任务数、备用补采的任务数、失败原因前 10），两部分都先按平台、再按渠道（api、app、web）分组。
+         *     排队中、执行中的判定与租户侧「任务透视」相同；不套用模型显示开关和渠道开关，Cloro 移动网页的检测并入同一平台的 api 渠道。
          *     实时部分最多缓存 10 秒，窗口部分最多缓存 60 秒；part=live 时只返回实时部分（window 为空），供轮询使用。
          *     window 或 part 取值非法返回 400 INVALID_QUERY（part=live 时也校验 window）。
          */
@@ -6391,12 +6430,17 @@ export interface paths {
          * 轮次列表：按创建时间倒序（同一时间按轮次标识倒序）游标分页。各筛选条件可单独或组合使用。
          *     不传时间范围时，state=active 不限时间，其余默认最近 24 小时；只传一个时另一个按 24 小时补齐；跨度不超过 7 天。
          *     检测数取轮次行上的汇总列：桌面网页轮次的失败按采集任务计、包含仍会重试的任务，所以进行中的桌面网页轮次失败偏大、未结束偏小。
-         *     参数错误（state / status / provider 取值非法、minFailureRate 超出 0–1 或与 state=active 同传、stuckMinutes 超出 1–14400
+         *     平台、渠道、Provider 与备用补采同时筛选时，要求是同一平台的检测满足。
+         *     参数错误（state / status / provider / platform / channel 取值非法、minFailureRate 超出 0–1 或与 state=active 同传、stuckMinutes 超出 1–14400
          *     或与 state=finished 同传、两者同传、from 不早于 to、跨度超过 7 天）返回 400 INVALID_QUERY；status 与 state 交集为空时返回空页。
          */
         get: {
             parameters: {
                 query?: {
+                    /** @description 只看含备用补采任务的轮次，默认 false。 */
+                    backupOnly?: boolean;
+                    /** @description 渠道：api（国外平台与官方接口）、app 或 web（网页端）；轮次里任意一条检测由它采集即命中，任务转备用后以最终渠道为准。 */
+                    channel?: string;
                     /** @description 上一页返回的游标。 */
                     cursor?: string;
                     /** @description 创建时间下限（含），ISO 8601。 */
@@ -6407,7 +6451,9 @@ export interface paths {
                     limit?: number | string;
                     /** @description 失败率下限（0–1，含边界），只看已结束且检测总数大于 0 的轮次；失败率 =（检测总数 − 成功）÷ 检测总数，未采集也算失败。 */
                     minFailureRate?: number | string;
-                    /** @description Provider：7 个 API Provider、app_collector、web_collector（网页端采集）或 domestic_collector（桌面网页采集）之一；轮次里任意一个目标属于它即命中。 */
+                    /** @description 平台代码（模型引擎代码），例如 doubao；轮次里有该平台的目标即命中。 */
+                    platform?: string;
+                    /** @description Provider：7 个 API Provider、app_collector、web_collector（网页端采集）或 domestic_collector（桌面网页采集）之一；轮次里任意一条检测由它采集即命中。 */
                     provider?: string;
                     /** @description 品牌精确匹配。 */
                     siteId?: string;
@@ -6494,7 +6540,7 @@ export interface paths {
          *     此刻逾期的计划数）加按物化时间倒序（同一时间按时隙标识倒序）的游标分页列表。汇总只受 date 和 includeSystemTenants 影响，
          *     不受其余筛选项影响，最多缓存 30 秒；列表不缓存。执行结果共 9 种：pending、overdue（待处理已满 15 分钟）、skipped、running、
          *     succeeded、partial_failed、failed、not_collected、completed（已完成但没有关联轮次）。被跳过的时隙只有原因码在「正常跳过」名单
-         *     （MONITORING_NOT_DUE、MONITORING_ALREADY_COLLECTED、INITIAL_RUN_ALREADY_EXECUTED、SCHEDULE_DISABLED）内才不算异常。
+         *     （MONITORING_NOT_DUE、MONITORING_ALREADY_COLLECTED、INITIAL_RUN_ALREADY_EXECUTED、SCHEDULE_DISABLED、PLAN_RETIRED）内才不算异常。
          *     参数错误（date 格式不对、早于 30 天前或晚于今天，kind / outcome 取值非法，skipCode 超过 64 个字符）返回 400 INVALID_QUERY。
          */
         get: {
@@ -6506,7 +6552,7 @@ export interface paths {
                     date?: string;
                     /** @description 是否包含系统租户，默认 false。 */
                     includeSystemTenants?: boolean;
-                    /** @description 计划类型：daily（每日监控）、app（App 渠道）、web（网页端计划）、custom（自定义计划）。 */
+                    /** @description 计划类型：daily（每日监控主计划）、domestic（国内平台计划）、app 与 web（已退役，只出现在历史时隙）、custom（自定义计划）。 */
                     kind?: string;
                     /** @description 每页数量，1–100，默认 50。 */
                     limit?: number | string;
@@ -6960,6 +7006,464 @@ export interface paths {
                         "text/json": components["schemas"]["ProblemDetails"];
                         "text/plain": components["schemas"]["ProblemDetails"];
                     };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/platform-routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全部国内平台的主备设置、两个渠道此刻是否可用与账号数，以及切换时刻；含版本号与最后修改人。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlatformRouteListView"];
+                        "text/json": components["schemas"]["PlatformRouteListView"];
+                        "text/plain": components["schemas"]["PlatformRouteListView"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/platform-routes/{platformKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 修改一个平台的主渠道、备用渠道与试运行标记，返回该平台的新设置。主备相同返回 400 ROUTE_CHANNEL_SAME；新选的渠道入口已停用返回
+         *     400 ROUTE_ENTRY_DISABLED，采集方式开关已关闭返回 400 ROUTE_CHANNEL_SWITCH_OFF（没有改动的渠道不校验；已暂停或没有账号的渠道可以选择）；
+         *     未知平台返回 404 PLATFORM_NOT_FOUND；expectedVersion 与当前版本不一致返回 409 PLATFORM_ROUTE_CONFLICT。
+         *     实际修改时写一条后台审计（collection_route.set），与当前设置相同时不写入。
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description 平台代码，例如 doubao。 */
+                    platformKey: string;
+                };
+                cookie?: never;
+            };
+            /** @description 取消令牌。 */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["PlatformRouteUpdateRequest"];
+                    "application/json": components["schemas"]["PlatformRouteUpdateRequest"];
+                    "text/json": components["schemas"]["PlatformRouteUpdateRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlatformRouteView"];
+                        "text/json": components["schemas"]["PlatformRouteView"];
+                        "text/plain": components["schemas"]["PlatformRouteView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/platform-routes/citation-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 引用判定明细：每次采集尝试一行，按领取时间倒序游标分页，默认只列近 7 天不合格的；任务转备用后仍能看到主渠道那次。不含管理员测试运行，不返回回答正文。
+         *     参数错误返回 400 INVALID_QUERY（缺少平台、取值非法、时间范围超过 31 天）、INVALID_LIMIT 或 INVALID_CURSOR；未知平台返回 404 PLATFORM_NOT_FOUND。
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 渠道：app 或 web；省略时两个渠道都列。 */
+                    channel?: string;
+                    /** @description 上一页返回的游标。 */
+                    cursor?: string;
+                    /** @description 领取时间下限（含），ISO 8601；省略时为 to 之前 7 天。 */
+                    from?: string;
+                    /** @description 每页数量，1–100，默认 50。 */
+                    limit?: number | string;
+                    /** @description 平台代码，必填。 */
+                    platformKey?: string;
+                    /** @description 领取时间上限（不含），ISO 8601；省略时为现在。 */
+                    to?: string;
+                    /** @description 判定结论：qualified（合格）、none（没有引用来源）或 below_minimum（可用来源不足 80%）；省略时只列不合格的。 */
+                    verdict?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CitationCheckPage"];
+                        "text/json": components["schemas"]["CitationCheckPage"];
+                        "text/plain": components["schemas"]["CitationCheckPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/platform-routes/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 近 7 天各平台、各渠道的成功率、引用合格率与重复发题次数，备用补采的占比与原因，以及主渠道在切换时刻前约可完成的任务数与单轮最多任务数。
+         *     不含管理员测试运行。
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlatformRouteMetricsView"];
+                        "text/json": components["schemas"]["PlatformRouteMetricsView"];
+                        "text/plain": components["schemas"]["PlatformRouteMetricsView"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/platform-routes/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 修改切换时刻（全部平台共用）：主渠道任务生成后多少小时仍未采到就转备用。不是 1–12 的整数返回 400 INVALID_SWITCH_HOURS；
+         *     expectedVersion 与当前版本不一致返回 409 PLATFORM_ROUTE_CONFLICT。实际修改时写一条后台审计（collection_route_settings.set）。
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description 取消令牌。 */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["PlatformRouteSettingsUpdateRequest"];
+                    "application/json": components["schemas"]["PlatformRouteSettingsUpdateRequest"];
+                    "text/json": components["schemas"]["PlatformRouteSettingsUpdateRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlatformRouteSettingsView"];
+                        "text/json": components["schemas"]["PlatformRouteSettingsView"];
+                        "text/plain": components["schemas"]["PlatformRouteSettingsView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };
@@ -11488,12 +11992,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 查询 Provider 采集目标目录和能力（含每个 Provider 支持的回答模式 supportedAnswerModes 与默认模式 defaultAnswerMode）。
-         *     App 渠道的目标行（channel = app）只对已开放 App 渠道的团队返回；未开放的团队看不到这些行，保存 App 目标返回 400 TARGET_NOT_ALLOWED。
-         *     App 目标行的 supportedAnswerModes 按平台给出：该平台已开放深度思考时为 [fast, deep]，并带上 deepThinkingExtraCredits
-         *     （开启深度思考时每条回答加收的积分）；否则为 [fast]，不返回该字段。
-         *     国外模型（Cloro）在设置停用、未配置、key 额度全部用完或全部失效时为 unavailable，unavailableReason.code 分别为
-         *     CLORO_DISABLED、CLORO_NOT_CONFIGURED、CLORO_KEYS_EXHAUSTED、CLORO_KEYS_INVALID；仅因限流短暂冷却时仍为 available。
+         * 查询可监控的 AI 平台目录：每个平台一项，带名称、分组、当前是否可用与每条回答的积分单价。暂不可用的平台也返回（available 为 false）；
+         *     全系统停用或当前套餐不含的平台不返回。
          */
         get: {
             parameters: {
@@ -11510,9 +12010,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["CollectionTargetView"][];
-                        "text/json": components["schemas"]["CollectionTargetView"][];
-                        "text/plain": components["schemas"]["CollectionTargetView"][];
+                        "application/json": components["schemas"]["CollectionPlatformCatalogView"];
+                        "text/json": components["schemas"]["CollectionPlatformCatalogView"];
+                        "text/plain": components["schemas"]["CollectionPlatformCatalogView"];
                     };
                 };
             };
@@ -12676,8 +13176,8 @@ export interface paths {
         put?: never;
         /**
          * 保存用户审核后的竞品和监控问题并完成引导。首次完成且新建了启用的提问时，提交后立即启动每日监控：品牌还没有监控目标时按默认规则
-         *     启用团队目录中全部可用的 App 国内平台与 Cloro 模型，建立监控计划并采集首轮（与新建提问相同的立即采集，每次检测按每日监控计费），
-         *     并把新提问排入 App 即时采集（仅限已开放 App 渠道的团队）。监控未能启动（例如没有可用模型、余额不足）不影响引导完成，响应不变；
+         *     启用团队目录中全部可用的平台，建立监控计划并采集首轮（与新建提问相同的立即采集，每次检测按每日监控计费），
+         *     国内平台由后台随后开始采集。监控未能启动（例如没有可用模型、余额不足）不影响引导完成，响应不变；
          *     重复提交已完成的引导不会再次触发。
          */
         post: {
@@ -15190,25 +15690,17 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 api 与 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description previous 表示父快照之前等长的对比期。 */
                     compareWindow?: string;
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 api_response、observed_surface 与 unknown。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -15220,17 +15712,12 @@ export interface paths {
                     modelVersion?: string;
                     /** @description 是否只看缺少具体模型版本的记录。 */
                     modelVersionUnavailable?: boolean;
-                    /** @description 从当前品牌已冻结的新版快照创建下钻或对比快照；继承版本及取数水位。 */
+                    /** @description 从当前品牌已冻结的快照创建下钻或对比快照；继承版本及取数水位。 */
                     parentSnapshotToken?: string;
                     /** @description Prompt 标识筛选；可重复或用逗号分隔。 */
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认全部九个。App 口径须显式传 app_collector，它不在默认集合里。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -15305,25 +15792,17 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 api 与 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 api_response、observed_surface 与 unknown。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -15344,11 +15823,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认全部九个。App 口径须显式传 app_collector，它不在默认集合里。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -15413,20 +15887,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 引用域名汇总：统一合格回答分母、完整网站类型分布和冻结品牌归属。channel 省略或为 api 时是全来源口径（与增加该参数之前相同）；
-         *     为 app 时只统计 App 渠道的回答。同族其余入口须带与摘要快照相同的 channel 和 device，否则返回 INVALID_FILTER。
+         * 引用域名汇总：统一合格回答分母、完整网站类型分布和冻结品牌归属，合并全部平台的回答。
+         *     同族其余入口须带摘要返回的快照令牌。
          */
         get: {
             parameters: {
                 query?: {
-                    /** @description 采集渠道，默认 api：全来源口径，与不传时相同；app 只统计 App 渠道的回答。两个渠道不会合并统计。其他取值返回 INVALID_FILTER。 */
-                    channel?: "api" | "app";
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 与摘要快照不一致时返回 INVALID_FILTER。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
@@ -15550,12 +16018,6 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    /** @description 采集渠道，默认 api；必须与生成 snapshotToken 的摘要请求相同，不一致返回 INVALID_FILTER。 */
-                    channel?: "api" | "app";
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 与摘要快照不一致时返回 INVALID_FILTER。 */
-                    device?: "desktop" | "android";
                     /** @description 必填的规范化 ASCII 域名（取自域名榜 domain，子域名不合并）；快照内没有该域名时返回 0 与补零趋势。非法值返回 INVALID_FILTER。 */
                     domain: string;
                     /**
@@ -15668,14 +16130,8 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    /** @description 采集渠道，默认 api；必须与生成 snapshotToken 的摘要请求相同，不一致返回 INVALID_FILTER。 */
-                    channel?: "api" | "app";
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 绑定快照、投影版本、资源与规范化筛选的游标；错误复用返回 INVALID_CURSOR。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 与摘要快照不一致时返回 INVALID_FILTER。 */
-                    device?: "desktop" | "android";
                     /**
                      * @description 每页一至一百条，默认二十。
                      * @example 50
@@ -15792,14 +16248,8 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    /** @description 采集渠道，默认 api；必须与生成 snapshotToken 的摘要请求相同，不一致返回 INVALID_FILTER。 */
-                    channel?: "api" | "app";
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 绑定快照、投影版本、资源与规范化筛选的游标；错误复用返回 INVALID_CURSOR。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 与摘要快照不一致时返回 INVALID_FILTER。 */
-                    device?: "desktop" | "android";
                     /** @description 必填的规范化 ASCII 域名；证据仅来自同一合格回答母集。 */
                     domain: string;
                     /**
@@ -15912,12 +16362,6 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    /** @description 采集渠道，默认 api；必须与生成 snapshotToken 的摘要请求相同，不一致返回 INVALID_FILTER。 */
-                    channel?: "api" | "app";
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 与摘要快照不一致时返回 INVALID_FILTER。 */
-                    device?: "desktop" | "android";
                     /**
                      * @description 可选的单个平台代码，规范化为小写；总数、分组与问题次数都只统计该平台（与引用文章榜同 engine 时该行 citationEvents 一致）。快照限定平台时必须在其中，否则返回 INVALID_FILTER。
                      * @example chatgpt
@@ -16030,14 +16474,8 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    /** @description 采集渠道，默认 api；必须与生成 snapshotToken 的摘要请求相同，不一致返回 INVALID_FILTER。 */
-                    channel?: "api" | "app";
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 绑定快照、投影版本、资源与规范化筛选的游标；错误复用返回 INVALID_CURSOR。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 与摘要快照不一致时返回 INVALID_FILTER。 */
-                    device?: "desktop" | "android";
                     /** @description 可选的规范化 ASCII 域名（取自域名榜 domain）；只返回该完整域名下的 URL，子域名不合并；传入时每行附带域名内连续名次 domainRank。非法值返回 INVALID_FILTER。 */
                     domain?: string;
                     /**
@@ -16166,23 +16604,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -16198,11 +16628,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -16277,10 +16702,6 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
@@ -16292,15 +16713,11 @@ export interface paths {
                      * @example 0.5
                      */
                     declineThreshold?: number;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -16326,11 +16743,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -16405,25 +16817,17 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -16444,11 +16848,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -16523,23 +16922,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -16555,11 +16946,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -16635,27 +17021,19 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /** @description 外部引用域名。 */
                     domain?: string;
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /** @description 贡献证据关联的 Prompt 标识。 */
                     evidencePromptId?: string;
                     /**
@@ -16678,11 +17056,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -16759,25 +17132,17 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -16798,11 +17163,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -16877,25 +17237,17 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -16916,11 +17268,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -16995,27 +17342,19 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /** @description 只列出此完整域名下的 URL；分页游标绑定该域名。 */
                     domain?: string;
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -17036,11 +17375,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -17115,23 +17449,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -17147,11 +17473,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -17227,27 +17548,19 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /** @description 外部引用域名。 */
                     domain?: string;
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /** @description 贡献证据关联的 Prompt 标识。 */
                     evidencePromptId?: string;
                     /**
@@ -17270,11 +17583,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 搜索词 SHA-256 摘要。 */
                     queryHash?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
@@ -17353,23 +17661,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -17385,11 +17685,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -17454,8 +17749,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 可见度分析矩阵：监测问题 × 平台（Provider + 引擎 + 采集模式）。每格为所选范围内单条回答曝光分与名次的平均值（与回答记录列表行同一口径），
-         *     附逐日代表回答（当天最近一条，checkId 可在回答记录中打开）；列为当前启用的监控目标与范围内有回答的平台。
+         * 可见度分析矩阵：监测问题 × 平台，每个平台一列。每格为所选范围内单条回答曝光分与名次的平均值（与回答记录列表行同一口径），
+         *     附逐日代表回答（当天最近一条，checkId 可在回答记录中打开）；列为当前启用的平台与范围内有回答的平台。
          *     采集失败与未采集的检测不计入；「采集中」是此刻排队或执行的检测，与时间范围无关。筛选参数与品牌概览相同。
          */
         get: {
@@ -17468,23 +17763,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -17500,11 +17787,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -17568,7 +17850,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 稳定分页查询 Prompt 的提及率和自有引用率；默认覆盖 cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector 全部来源，每行对应一个 Prompt 版本与来源（provider|captureMode|evidenceClass）。 */
+        /** 稳定分页查询 Prompt 的提及率和自有引用率；每行对应一个 Prompt 版本与平台，汇总时按分子与分母分别相加。 */
         get: {
             parameters: {
                 query?: {
@@ -17579,10 +17861,6 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 api 与 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description previous 表示父快照之前等长的对比期。 */
                     compareWindow?: string;
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
@@ -17591,15 +17869,11 @@ export interface paths {
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 api_response、observed_surface 与 unknown。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -17616,17 +17890,12 @@ export interface paths {
                     modelVersion?: string;
                     /** @description 是否只看缺少具体模型版本的记录。 */
                     modelVersionUnavailable?: boolean;
-                    /** @description 从当前品牌已冻结的新版快照创建下钻或对比快照；继承版本及取数水位。 */
+                    /** @description 从当前品牌已冻结的快照创建下钻或对比快照；继承版本及取数水位。 */
                     parentSnapshotToken?: string;
                     /** @description Prompt 标识筛选；可重复或用逗号分隔。 */
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认全部九个。App 口径须显式传 app_collector，它不在默认集合里。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Prompt 排序：visibility、checkCount 或 recent。 */
@@ -17692,7 +17961,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查看 Prompt 的历史版本、引擎表现、趋势、运行及证据摘要。 */
+        /** 查看 Prompt 的历史版本、平台表现、趋势与运行摘要。 */
         get: {
             parameters: {
                 query?: {
@@ -17703,23 +17972,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -17735,11 +17996,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -17828,23 +18084,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -17860,11 +18108,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -17939,25 +18182,17 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /** @description 贡献证据关联的 Prompt 标识。 */
                     evidencePromptId?: string;
                     /**
@@ -17980,11 +18215,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 搜索词 SHA-256 摘要。 */
                     queryHash?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
@@ -18050,7 +18280,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按事件数列出 Provider 返回的搜索词。 */
+        /** 按事件数列出 AI 平台实际使用的搜索词。 */
         get: {
             parameters: {
                 query?: {
@@ -18061,25 +18291,17 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -18100,11 +18322,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -18179,23 +18396,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -18211,11 +18420,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -18291,25 +18495,17 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -18330,11 +18526,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -18399,7 +18590,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 品牌口碑：KPI（健康度 = 正面占比 × 100 + 中性占比 × 50，覆盖率不乘入）、环比、趋势、平台（provider + engine + captureMode）、
+         * 品牌口碑：KPI（健康度 = 正面占比 × 100 + 中性占比 × 50，覆盖率不乘入）、环比、趋势、平台（每个平台一项）、
          *     监测问题、问题 × 平台热力图、情感因子（按主要极性分组的印象词，每组前 10）和质量，全部来自同一筛选与同一快照；口碑迁移 038 未部署时返回 503 REPUTATION_SCHEMA_NOT_MIGRATED。
          */
         get: {
@@ -18412,23 +18603,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 api 与 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 api_response、observed_surface 与 unknown。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -18444,11 +18627,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认全部九个。App 口径须显式传 app_collector，它不在默认集合里。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -18570,23 +18748,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -18602,11 +18772,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -18686,25 +18851,17 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -18725,11 +18882,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -18804,23 +18956,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -18836,11 +18980,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -18885,84 +19024,6 @@ export interface paths {
                         "application/json": components["schemas"]["VisibilityView"];
                         "text/json": components["schemas"]["VisibilityView"];
                         "text/plain": components["schemas"]["VisibilityView"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sites/{siteId}/app-collection/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 读取品牌每个已启用 App 目标的采集状态：当前周期（包含现在的那个周期，长度随目标的采集频率：1天1次 / 3天1次 / 1周1次 分别为 1 / 3 / 7 天）的起止、计划数、已采集数、进行中数、未采集数及原因分布、
-         *     不进入 App 渠道的提问数，预计首次结果时间，以及最近一个已结束周期的同样统计。所有角色可读（含 viewer）。
-         *     团队未开放 App 渠道、或迁移 049 未部署时返回空的目标列表。只读，不创建计划或任务。
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description 品牌工作区标识。 */
-                    siteId: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description App 渠道采集状态。 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AppCollectionStatusView"];
-                        "text/json": components["schemas"]["AppCollectionStatusView"];
-                        "text/plain": components["schemas"]["AppCollectionStatusView"];
-                    };
-                };
-                /** @description 未登录（AUTHENTICATION_REQUIRED）。 */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
-                    };
-                };
-                /** @description 当前用户不是该团队成员（TENANT_FORBIDDEN）。 */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
-                    };
-                };
-                /** @description 品牌不存在、已归档或不属于当前团队（RESOURCE_NOT_FOUND）。 */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/json": components["schemas"]["MonitoringAnswerErrorResponse"];
-                        "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
                     };
                 };
             };
@@ -19478,8 +19539,6 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description 按回答实际采集渠道筛选，支持 all、app、api、web。 */
-                    collectionScope?: string;
                     /** @description 绑定快照与搜索条件的分页游标。 */
                     cursor?: string;
                     /** @description 大模型引擎筛选；可重复或用逗号分隔，省略时为全部引擎。 */
@@ -19595,8 +19654,6 @@ export interface paths {
                 query?: {
                     /** @description 可选文章标识。 */
                     articleId?: string;
-                    /** @description 按回答实际采集渠道筛选，支持 all、app、api、web。 */
-                    collectionScope?: string;
                     /** @description 证据分页游标。 */
                     cursor?: string;
                     /** @description 引用观测时间起点。 */
@@ -19656,8 +19713,6 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description 按回答实际采集渠道筛选，支持 all、app、api、web。 */
-                    collectionScope?: string;
                     /** @description 大模型引擎筛选；可重复或用逗号分隔，省略时为全部引擎。 */
                     engine?: string[];
                     /** @description 返回数量，默认 5，范围 1–20。 */
@@ -19761,8 +19816,6 @@ export interface paths {
                 query?: {
                     /** @description 可选文章标识。 */
                     articleId?: string;
-                    /** @description 按回答实际采集渠道筛选，支持 all、app、api、web。 */
-                    collectionScope?: string;
                     /** @description 引用观测时间起点。 */
                     from?: string;
                     /** @description 可选分析快照令牌。 */
@@ -20060,8 +20113,6 @@ export interface paths {
                     citationEngine?: string;
                     /** @description 是否被引用：true 只返回区间内引用次数大于 0 的文章；false 只返回等于 0 的文章，包含没有发布链接的文章（待发布、生成中、生成失败）；不传则不筛选。被引计数不受此筛选影响。 */
                     cited?: boolean;
-                    /** @description 引用统计的实际采集渠道，all、app、api、web。 */
-                    collectionScope?: string;
                     /** @description 创建人。 */
                     createdBy?: string;
                     /** @description 分页游标。 */
@@ -20916,9 +20967,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 复核品牌当前周期的采集完成度：应采数、已采数、进行中数、失败数、未生成数、未到采集时间数，以及缺失的「提问 × 目标」清单和原因码。
-         *     API 渠道按主计划时区的品牌本地今天计算；App 渠道按各平台当前采集频率的周期计算，两个口径分开返回。应采按当前配置重算。
-         *     所有角色可读（含查看者）；查看者的响应里补采预计积分为空。只读，不创建计划、运行或任务。
+         * 复核品牌当前周期的采集完成度，每个已启用的平台一项：应采数、已采数、进行中数、失败数、未生成数、未到采集时间数，以及缺失的提问和原因码。
+         *     应采按当前配置重算；国内平台按各自采集频率的周期计算，国外平台按品牌本地今天到期的采集计算。暂不可用的平台只统计本周期已有的任务。
+         *     state 为品牌的监控状态（active、not_started、paused）。所有角色可读（含查看者）；查看者的响应里补采预计积分为空。只读，不创建计划、运行或任务。
          */
         get: {
             parameters: {
@@ -20995,7 +21046,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 固定 Prompt 版本、Target 与样本数并预览 Check 规模。所选 Target 属于已在全系统停用的模型时返回 400 MODEL_DISABLED，不创建预览。 */
+        /** 固定 Prompt 版本、Target 与样本数并预览 Check 规模。国内平台不支持采集预览，返回 400 PLATFORM_MANUAL_RUN_UNSUPPORTED；所选 Target 属于已在全系统停用的模型时返回 400 MODEL_DISABLED，不创建预览。 */
         post: {
             parameters: {
                 query?: never;
@@ -21042,13 +21093,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 一键补采：对 API 与 App 两个渠道当前周期的缺失项（失败与未生成）发起补采，还没到采集时间的组合不补。
-         *     API 渠道为缺失组合建立一轮按每日监控计费的运行（今天已有排队或进行中检测的组合不重复，计入 leasedCount）；App 渠道不受采集端状态影响：
-         *     本周期还开着的任务（排队未领取、失败等待重试、重试预算暂停、租约已过期）原地重新下发为立即可领取（requeuedCount，不新建任务、不新增积分预留），
-         *     本周期已记为未采集（积分已释放）或还没有任务的组合插入一个补采时隙重新排队，设备正持有有效租约的组合跳过（leasedCount），
-         *     暂停的平台照常下发并在 pausedPlatforms 里提示。同一个 Idempotency-Key 对每个渠道最多建立一轮运行或一个补采时隙，
-         *     重复调用返回它们。业务结果一律 200，未提交的原因见各渠道的 reasonCode（余额不足、Provider 未配置、计划暂停、监控未开始、
-         *     定时采集进行中、渠道未开放等）。owner、admin、member 可调用，查看者返回 403。
+         * 一键补采：补采当前周期还没有采到结果的「提问 × 平台」组合，还没到采集时间的不补。本周期还没结束的任务只重新下发（requeuedCount，
+         *     不新建，也不另扣积分），正在采集的跳过（leasedCount），都已结束且未采到或还没有任务的组合新排队（queuedCount，采到才扣积分）。
+         *     积分不够时国内平台按提问创建顺序够几条补几条，其余计入 skippedForCredits；国外平台不够整批则不补。暂不可用的平台不新排队，
+         *     原因见 platforms。全部平台合成一组结果。同一个 Idempotency-Key 重复调用返回已提交的补采，不重复补采。业务结果一律 200，未补采的原因见
+         *     reasonCode（余额不足、平台暂不可用、计划暂停、监控未开始、定时采集进行中等）。owner、admin、member 可调用，查看者返回 403。
          */
         post: {
             parameters: {
@@ -21064,7 +21113,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 两个渠道的补采结果。 */
+                /** @description 补采结果。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -21134,7 +21183,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按创建顺序列出当前站点的采集计划。 */
+        /** 按创建顺序列出当前站点的采集计划；每日监控（国内与国外平台）合成一条，已停用的系统计划不列出。 */
         get: {
             parameters: {
                 query?: {
@@ -21158,9 +21207,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["CursorPageOfCollectionScheduleView"];
-                        "text/json": components["schemas"]["CursorPageOfCollectionScheduleView"];
-                        "text/plain": components["schemas"]["CursorPageOfCollectionScheduleView"];
+                        "application/json": components["schemas"]["CursorPageOfPlatformScheduleView"];
+                        "text/json": components["schemas"]["CursorPageOfPlatformScheduleView"];
+                        "text/plain": components["schemas"]["CursorPageOfPlatformScheduleView"];
                     };
                 };
             };
@@ -21168,9 +21217,10 @@ export interface paths {
         put?: never;
         /**
          * 创建自定义采集计划；未指定 enabled 时保持关闭。计划的每个时隙运行都按每日监控同价预占积分（检测数 × 10），余额不足时该时隙
-         *     被跳过（CREDIT_INSUFFICIENT），计划保持启用。App 采集计划的名称为系统保留，使用它返回 400 INVALID_SCHEDULE_NAME；
-         *     每日监控主计划与已停用的凌晨计划的名称（含仅大小写、全角或重音不同的写法）返回 409 SCHEDULE_NAME_RESERVED；
-         *     站点的自定义计划数量达到上限（默认 20）时返回 409 SCHEDULE_LIMIT_REACHED。Cloro 安卓开关关闭期间，新计划选择安卓目标返回 400 CHANNEL_DISABLED。
+         *     被跳过，计划保持启用。selection.platformKeys 只能是品牌已启用的国外平台：国内平台只按每日监控采集，返回 400 PLATFORM_MANUAL_RUN_UNSUPPORTED；
+         *     平台未启用返回 404 TARGET_NOT_ENABLED；暂不可用返回 400 PLATFORM_UNAVAILABLE；按旧格式提交 selection.targets 返回 409 CONFIG_FORMAT_CHANGED。
+         *     系统保留的计划名称（含仅大小写、全角或重音不同的写法）返回 409 SCHEDULE_NAME_RESERVED 或 400 INVALID_SCHEDULE_NAME；
+         *     站点的自定义计划数量达到上限（默认 20）时返回 409 SCHEDULE_LIMIT_REACHED。
          */
         post: {
             parameters: {
@@ -21197,9 +21247,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["CollectionScheduleView"];
-                        "text/json": components["schemas"]["CollectionScheduleView"];
-                        "text/plain": components["schemas"]["CollectionScheduleView"];
+                        "application/json": components["schemas"]["PlatformScheduleView"];
+                        "text/json": components["schemas"]["PlatformScheduleView"];
+                        "text/plain": components["schemas"]["PlatformScheduleView"];
                     };
                 };
                 /** @description Bad Request */
@@ -21246,14 +21296,11 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * 修改计划配置或启停状态；已领取的时隙仍使用领取时快照。App 采集计划（jogeoai:auto-prompt-monitoring:app:v1）由系统维护，
-         *     只能修改 enabled，修改其他属性返回 400 INVALID_SCHEDULE；品牌已有每日监控计划时它的启停跟随每日监控计划，
-         *     单独修改返回 409 APP_SCHEDULE_FOLLOWS_MAIN。已停用的凌晨计划（jogeoai:auto-prompt-monitoring:night:v1）与 App 晚间计划
-         *     （jogeoai:auto-prompt-monitoring:app-evening:v1）随「每天只有一轮监控」退役，不能再修改（任何字段都返回 400 INVALID_SCHEDULE）。
-         *     Cloro 安卓开关关闭期间，自定义计划新增安卓目标或重新启用含安卓目标的计划返回 400 CHANNEL_DISABLED。原计划可暂停和编辑。
-         *     每日监控主计划不能改名（409 SCHEDULE_NAME_LOCKED）；它的时刻由后台系统设置的每日监控时刻决定，localTime 与当前值不同时返回
-         *     400 SYSTEM_SCHEDULE_TIME_LOCKED（与当前值相同视为未修改），时区与启停照常可改；
-         *     自定义计划不能改名为系统保留的计划名称（含已停用的两个；409 SCHEDULE_NAME_RESERVED，App 计划与 App 晚间计划名称为 400 INVALID_SCHEDULE_NAME）。
+         * 修改计划配置或启停状态；已领取的时隙仍使用领取时快照。启停「每日监控」对国内与国外平台同时生效。
+         *     只监控国内平台的品牌，「每日监控」只能修改 enabled，修改其他属性返回 400 INVALID_SCHEDULE。已停用的系统计划不能再修改（400 INVALID_SCHEDULE）。
+         *     selection 的规则同创建。每日监控不能改名（409 SCHEDULE_NAME_LOCKED）；它的时刻由后台系统设置的每日监控时刻决定，localTime 与当前值不同时返回
+         *     400 SYSTEM_SCHEDULE_TIME_LOCKED（与当前值相同视为未修改），时区与启停照常可改；自定义计划不能改名为系统保留的计划名称
+         *     （409 SCHEDULE_NAME_RESERVED 或 400 INVALID_SCHEDULE_NAME）。
          */
         patch: {
             parameters: {
@@ -21282,9 +21329,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["CollectionScheduleView"];
-                        "text/json": components["schemas"]["CollectionScheduleView"];
-                        "text/plain": components["schemas"]["CollectionScheduleView"];
+                        "application/json": components["schemas"]["PlatformScheduleView"];
+                        "text/json": components["schemas"]["PlatformScheduleView"];
+                        "text/plain": components["schemas"]["PlatformScheduleView"];
                     };
                 };
                 /** @description Bad Request */
@@ -23262,7 +23309,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 模型监控卡片：模型身份、状态、样本和采集耗时。 */
+        /** 平台监控卡片：每个平台一张，含状态、样本和采集耗时。 */
         get: {
             parameters: {
                 query?: {
@@ -23273,23 +23320,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 api 与 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 api_response、observed_surface 与 unknown。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -23305,11 +23344,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认全部九个。App 口径须显式传 app_collector，它不在默认集合里。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -23387,27 +23421,19 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 api 与 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
                     /** @description 被引域名筛选：规范化 ASCII 主机（取自引用域名榜 domain，不合并子域名）。只保留至少有一条有效引用事件属于该域名的回答，域名键、剔除规则与引用域名汇总相同；分页前筛选，参与总数与游标；省略或空白表示全部，非法值返回 INVALID_FILTER。 */
                     citedDomain?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 api_response、observed_surface 与 unknown。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -23426,17 +23452,12 @@ export interface paths {
                     modelVersion?: string;
                     /** @description 是否只看缺少具体模型版本的记录。 */
                     modelVersionUnavailable?: boolean;
-                    /** @description 从当前品牌已冻结的新版快照创建下钻或对比快照；继承版本及取数水位。 */
+                    /** @description 从当前品牌已冻结的快照创建下钻或对比快照；继承版本及取数水位。 */
                     parentSnapshotToken?: string;
                     /** @description Prompt 标识筛选；可重复或用逗号分隔。 */
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认全部九个。App 口径须显式传 app_collector，它不在默认集合里。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 历史问题快照的字面子串搜索：去首尾空白、忽略大小写，最多二百字符；空白等同不搜索，游标绑定搜索值。 */
                     search?: string;
                     /** @description 口碑状态筛选：positive 正面、neutral 中性、negative 负面、unknown 未知、not_mentioned 未关联、pending 待判定、failed 判定失败、not_applicable 非有效回答；忽略大小写，省略或空白表示全部，不支持的值返回 INVALID_FILTER。与 analytics/reputation 使用同一快照与同一状态归并，分页前筛选，参与总数与游标；口碑迁移 038 未部署时返回 503 REPUTATION_SCHEMA_NOT_MIGRATED。 */
@@ -23631,8 +23652,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 读取一条 App 回答的长截图存证原图（迁移 086）。鉴权与回答详情相同（需要登录，按租户与品牌工作区隔离，团队任一成员可读）；
-         *     检测不属于该品牌工作区或租户、不是 App 回答、没有存证或文件读不到时返回 404；迁移 086 未执行时返回 503 APP_SCREENSHOT_SCHEMA_NOT_MIGRATED。
+         * 读取一条回答的长截图存证原图（迁移 086）。鉴权与回答详情相同（需要登录，按租户与品牌工作区隔离，团队任一成员可读）；
+         *     检测不属于该品牌工作区或租户、没有存证或文件读不到时返回 404；存证功能尚未部署时返回 503。
          *     响应是图片字节（image/png、image/jpeg 或 image/webp），带 ETag（文件的 SHA-256），If-None-Match 相同时返回 304；
          *     内容不可变，Cache-Control 为 private, max-age=86400，并带 X-Content-Type-Options: nosniff。不需要列表快照。
          */
@@ -23746,23 +23767,15 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 api 与 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 api_response、observed_surface 与 unknown。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -23778,11 +23791,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认全部九个。App 口径须显式传 app_collector，它不在默认集合里。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -23849,37 +23857,24 @@ export interface paths {
         /**
          * 任务透视：当前品牌采集任务所处阶段的计数，供回答记录页的状态条轮询。
          *     实时三项（排队中 queued、执行中 running、采集完毕解析中 analyzing，另附 analyzingMentions 与 analyzingReputation）是此刻的数量，
-         *     只随模型、来源与采集范围筛选变化，忽略 from / to；只统计状态仍为 queued / running 的采集轮次下的检测，以及当前生效分析版本的待解析工作（历史补算批次不计入）。
-         *     区间三项（已完成 completed、采集失败 failed、App 未采集 notCollected）按 from / to 统计，缺省窗口与回答记录列表相同；已完成与列表同源，但不受列表的搜索与提及筛选影响。
-         *     未传 collectionScope 时不计入系统停用的模型与关闭的采集渠道；显式 collectionScope 时与回答记录列表一致。不创建也不接受分析快照；口碑迁移 038 未部署时口碑判定计 0。
+         *     只随平台筛选变化，忽略 from / to；只统计状态仍为 queued / running 的采集轮次下的检测，以及当前生效分析版本的待解析工作（历史补算批次不计入）。
+         *     区间三项（已完成 completed、采集失败 failed、未采集 notCollected）按 from / to 统计，缺省窗口与回答记录列表相同；已完成与列表同源，但不受列表的搜索与提及筛选影响。
+         *     口径与回答记录列表一致。不创建也不接受分析快照；口碑迁移 038 未部署时口碑判定计 0。
          *     团队任一成员可读，鉴权与回答记录列表相同。
          */
         get: {
             parameters: {
                 query?: {
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 api 与 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 省略时不计入系统停用的模型与关闭的采集渠道；显式传入时与回答记录列表一致。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。实时计数与区间计数都只统计这些模型。
+                     * @description 平台标识筛选；可重复或用逗号分隔。实时计数与区间计数都只统计这些平台。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 api_response、observed_surface 与 unknown。 */
-                    evidenceClass?: string;
                     /**
-                     * @description 区间计数（已完成、采集失败、App 未采集）的包含起点：带时区的 ISO 时间；默认最近三十个当地自然日。不影响实时计数。
+                     * @description 区间计数（已完成、采集失败、未采集）的包含起点：带时区的 ISO 时间；默认最近三十个当地自然日。不影响实时计数。
                      * @example 2026-09-07T00:00:00+08:00
                      */
                     from?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认全部九个。App 口径须显式传 app_collector，它不在默认集合里。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /**
                      * @description 区间默认窗口使用的 IANA 时区；默认工作区时区。
                      * @example Asia/Shanghai
@@ -24028,8 +24023,8 @@ export interface paths {
         put?: never;
         /**
          * 保存用户审核后的竞品和监控问题并完成引导。首次完成且新建了启用的提问时，提交后立即启动每日监控：品牌还没有监控目标时按默认规则
-         *     启用团队目录中全部可用的 App 国内平台与 Cloro 模型，建立监控计划并采集首轮（与新建提问相同的立即采集，每次检测按每日监控计费），
-         *     并把新提问排入 App 即时采集（仅限已开放 App 渠道的团队）。监控未能启动（例如没有可用模型、余额不足）不影响引导完成，响应不变；
+         *     启用团队目录中全部可用的平台，建立监控计划并采集首轮（与新建提问相同的立即采集，每次检测按每日监控计费），
+         *     国内平台由后台随后开始采集。监控未能启动（例如没有可用模型、余额不足）不影响引导完成，响应不变；
          *     重复提交已完成的引导不会再次触发。
          */
         post: {
@@ -24086,10 +24081,7 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: {
-                    /** @description 引用统计的实际采集渠道：all、app、api 或 web；不传沿用文章列表的默认口径。其他取值返回 400 INVALID_FILTER。 */
-                    collectionScope?: string;
-                };
+                query?: never;
                 header?: never;
                 path: {
                     /** @description 品牌工作区标识。 */
@@ -24608,7 +24600,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** 幂等启动首轮采集和每日计划；重复登录不会重复创建。 */
+        /**
+         * 幂等启动首轮采集和每日计划；重复登录不会重复创建。本次有要立即采集的内容时响应附带 instantCollection：已开始多少、多少因积分不足未采；
+         *     没有要采集的内容时不返回。
+         */
         post: {
             parameters: {
                 query?: never;
@@ -24651,7 +24646,8 @@ export interface paths {
         /**
          * 预估新增监测问题后每轮（每日）的检测次数与积分，口径与每日监控预留一致；只读，不创建计划或任务。
          *     余额不足只体现在 shortfall，不作为阻断项；blockers 列出阻止创建的原因（MONITORING_TOO_LARGE、PLAN_LIMIT_EXCEEDED、
-         *     MONITORING_TARGETS_REQUIRED）。viewer 返回 403。
+         *     MONITORING_TARGETS_REQUIRED）。合计含国内与国外平台，暂不可用的平台不计入。domesticIneligibleCount 超出 0 到 newPromptCount 返回
+         *     400 INVALID_ESTIMATE；按旧格式提交 targetKeys 返回 409 CONFIG_FORMAT_CHANGED；viewer 返回 403。
          */
         post: {
             parameters: {
@@ -24833,7 +24829,7 @@ export interface paths {
         /**
          * 创建追踪 Prompt。新建为启用状态时，立即对该提问 × 它的有效模型采集一轮（不看采集频率，每次检测 10 积分，当天已采集的组合不重复采集），
          *     结果在响应的 instantCollection 中返回；余额不足、采集服务不可用等原因未立即采集时同样返回 201，原因见 instantCollection。
-         *     提问保存后，当前 App 周期尚未覆盖的「提问 × App 平台」会立即进入一个即时时隙，由 Worker 建采集任务（仅限已开放 App 渠道的团队）。
+         *     平台范围用 platformKeys（平台标识）；仍按旧格式提交 targetKeys 时返回 409 CONFIG_FORMAT_CHANGED，不做任何写入。
          */
         post: {
             parameters: {
@@ -24910,9 +24906,9 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * 编辑、启停或归档 Prompt；内容、标签或分类变化产生新版本。请求修改平台范围（targetKeys 或 resetTargetScope=true）且保存后新增了有效模型时，
+         * 编辑、启停或归档 Prompt；内容、标签或分类变化产生新版本。请求修改平台范围（platformKeys 或 resetTargetScope=true）且保存后新增了有效模型时，
          *     立即对该提问 × 新增模型补采一次（只减少模型不采集），结果在响应的 instantCollection 中返回；未立即采集不影响保存结果。
-         *     提问保存后，当前 App 周期尚未覆盖的「提问 × App 平台」会立即进入一个即时时隙，由 Worker 建采集任务（仅限已开放 App 渠道的团队）。
+         *     平台范围用 platformKeys（平台标识）；仍按旧格式提交 targetKeys 时返回 409 CONFIG_FORMAT_CHANGED，不做任何写入。
          */
         patch: {
             parameters: {
@@ -24965,25 +24961,17 @@ export interface paths {
                     aggregationMode?: string;
                     /** @description 采集时品牌词分类：branded、unbranded 或 unknown。 */
                     brandedStatus?: string;
-                    /** @description 采集模式筛选；可重复或用逗号分隔，默认 scraped。App 口径须显式传 app（同时 provider=app_collector）；app 不能与其他采集模式一起传，否则返回 INVALID_FILTER。 */
-                    captureMode?: string;
-                    /** @description 按实际采集面统计：all 全部、app 原生 App、api 模型接口、web 网页（含 Cloro 安卓）。历史样本保留，省略沿用原接口口径。 */
-                    collectionScope?: "all" | "app" | "api" | "web";
                     /** @description 竞品主体标识筛选；可重复或用逗号分隔。 */
                     competitorId?: string;
                     /** @description 两位国家代码筛选；可重复或用逗号分隔。 */
                     country?: string;
                     /** @description 绑定当前筛选与快照的下一页游标。 */
                     cursor?: string;
-                    /** @description 设备筛选：省略时合并全部设备，android 只统计 Cloro 安卓移动网页，desktop 统计同口径其余回答。 */
-                    device?: "desktop" | "android";
                     /**
-                     * @description 引擎筛选；可重复或用逗号分隔。
+                     * @description 平台标识筛选，例如 doubao、chatgpt；可重复或用逗号分隔。
                      * @example chatgpt
                      */
                     engine?: string;
-                    /** @description 证据类别筛选；可重复或用逗号分隔，默认 observed_surface。 */
-                    evidenceClass?: string;
                     /**
                      * @description 包含的起点：带时区的 ISO 时间；默认最近三十个当地自然日。
                      * @example 2026-09-07T00:00:00+08:00
@@ -25004,11 +24992,6 @@ export interface paths {
                     promptId?: string;
                     /** @description Prompt 版本标识筛选；可重复或用逗号分隔。 */
                     promptVersionId?: string;
-                    /**
-                     * @description Provider 筛选（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；可重复或用逗号分隔，默认 cloro。App 口径须显式传 app_collector。
-                     * @example cloro
-                     */
-                    provider?: string;
                     /** @description 十五分钟有效的分析快照令牌；跨图表、翻页和证据下钻复用。 */
                     snapshotToken?: string;
                     /** @description Check 状态筛选；可重复或用逗号分隔。 */
@@ -25078,10 +25061,10 @@ export interface paths {
         /**
          * 批量创建监测问题（新增监测问题弹窗）：按幂等键（Idempotency-Key 请求头）一次创建全部行及需要新建的分组，并统一写入平台范围；
          *     要么全部成功，要么全部回滚。超出套餐额度返回 409 PLAN_LIMIT_EXCEEDED；创建后每品牌超过 200 个启用问题或每轮超过 1000 次检测返回
-         *     400 MONITORING_TOO_LARGE；平台无效返回 400 PROMPT_TARGET_INVALID；未执行迁移 042 返回 503 PROMPT_TARGET_SCHEMA_NOT_MIGRATED。
+         *     400 MONITORING_TOO_LARGE；平台无效返回 400 PROMPT_TARGET_INVALID，套餐不含的平台返回 400 PLAN_MODEL_NOT_INCLUDED；未执行迁移 042 返回 503 PROMPT_TARGET_SCHEMA_NOT_MIGRATED。
          *     创建成功后立即对实际新建的提问（createdPromptIds）× 各自的有效模型采集一轮（不看采集频率，每次检测 10 积分），结果在响应的 instantCollection 中返回；
          *     余额不足或采集服务不可用时提问照常创建，原因见 instantCollection。同一幂等键重放不会产生第二轮立即采集。
-         *     提问保存后，当前 App 周期尚未覆盖的「提问 × App 平台」会立即进入一个即时时隙，由 Worker 建采集任务（仅限已开放 App 渠道的团队）。
+         *     平台范围用 platformKeys（平台标识）；仍按旧格式提交 targetKeys 时返回 409 CONFIG_FORMAT_CHANGED，不做任何写入。
          */
         post: {
             parameters: {
@@ -25131,7 +25114,6 @@ export interface paths {
         /**
          * 按幂等键（Idempotency-Key 请求头）提交 Prompt 批量导入；行可带分组、品牌词分类与来源。实际新建了提问（createdPromptIds 非空）时，
          *     立即对新提问 × 各自的有效模型采集一轮，结果在响应的 instantCollection 中返回；同一幂等键重放不会产生第二轮立即采集。
-         *     提问保存后，当前 App 周期尚未覆盖的「提问 × App 平台」会立即进入一个即时时隙，由 Worker 建采集任务（仅限已开放 App 渠道的团队）。
          */
         post: {
             parameters: {
@@ -25805,7 +25787,7 @@ export interface paths {
          * @description 一行对应一条未停用、所属文章未归档的发布链接，不按文章合并。引用口径与文章引用摘要相同（链接发布后、停用前、文章追踪范围内、
          *     已发布分析版本中的回答，次数按回答去重），但不限统计区间（全部历史）。
          *     传 engine 时只保留被该平台引用过的信源，并且行内次数、平台、最早 / 最近被引、是否被引、最近被引筛选、分段计数与排序都只计该平台。
-         *     counts 受除 cited 与游标外的全部筛选影响；totalLinks、citedLinks 不受任何筛选影响（引用口径随 collectionScope）。
+         *     counts 受除 cited 与游标外的全部筛选影响；totalLinks、citedLinks 不受任何筛选影响。
          *     排序时没有对应值的行（未被引用、未填发布日期）始终排在最后，并列时新登记的链接在前。游标与全部筛选和排序绑定，筛选变化后旧游标返回 400 INVALID_CURSOR。
          *     非法筛选返回 400 INVALID_FILTER；品牌不存在返回 404；有效信源超过 10000 条时返回 422 SOURCE_LIST_TOO_LARGE。
          */
@@ -25814,8 +25796,6 @@ export interface paths {
                 query?: {
                     /** @description 是否被引用：true 只看被引用过的信源，false 只看从未被引用的信源，不传为全部。 */
                     cited?: boolean;
-                    /** @description 引用统计的实际采集渠道：all、app、api 或 web（前端固定 all）；不传沿用文章列表的默认口径。 */
-                    collectionScope?: string;
                     /** @description 上一页返回的 nextCursor；第一页不传。 */
                     cursor?: string;
                     /** @description 引用平台代码（如 chatgpt、doubao，忽略大小写）：只保留被该平台引用过的信源，行内统计只计该平台。 */
@@ -26049,8 +26029,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 查询品牌的采集目标，含每个目标的回答模式、采集频率与频率锚点；同一模型的快速回答与深度思考是两个目标。
-         *     App 目标（provider=app_collector）每个平台只有一个，开启了深度思考时 answerMode 为 deep。
+         * 查询品牌的监控配置：每个平台一项，带启用状态、采集频率与每条提问每轮的检测次数。返回目录中的全部平台，从未保存过的平台 enabled 为 false、
+         *     frequency 为空；已启用但不在目录中的平台排在最后，available 为 false。
          */
         get: {
             parameters: {
@@ -26069,24 +26049,20 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SiteTargetsView"];
-                        "text/json": components["schemas"]["SiteTargetsView"];
-                        "text/plain": components["schemas"]["SiteTargetsView"];
+                        "application/json": components["schemas"]["SitePlatformsView"];
+                        "text/json": components["schemas"]["SitePlatformsView"];
+                        "text/plain": components["schemas"]["SitePlatformsView"];
                     };
                 };
             };
         };
         /**
-         * 替换品牌目标集合，并保留旧 Target 的稳定标识。scope=all（默认）替换全部目标；scope=monitoring 只替换可参与每日监控的目标，国内网页采集目标保持原状。
-         *     回答模式不受支持返回 400 ANSWER_MODE_UNSUPPORTED；频率无效返回 400 FREQUENCY_INVALID；目标（含回答模式）重复返回 400 DUPLICATE_TARGET；
-         *     启用的每日监控目标超过 20 个返回 400 MONITORING_TOO_LARGE；版本不一致返回 409 CONFIG_VERSION_CONFLICT；
-         *     使用非默认回答模式或非 daily 频率而迁移 047 未部署时返回 503 ANSWER_MODE_SCHEMA_NOT_MIGRATED；
-         *     App 目标（provider=app_collector）的 answerMode 为 deep 表示开启深度思考（同一个目标，目标键不变）：该平台未开放深度思考
-         *     （目录行的 supportedAnswerModes 不含 deep）时新开启返回 400 ANSWER_MODE_UNSUPPORTED，保存前已经开启的目标仍可保存、可以取消；
-         *     迁移 075 未部署时返回 503 ANSWER_MODE_SCHEMA_NOT_MIGRATED。
-         *     使用 every_three_days（3天1次），或 App 目标（provider=app_collector）使用 weekly 以外的频率（含省略频率时的 daily），
-         *     而迁移 055 未部署时返回 503 FREQUENCY_SCHEMA_NOT_MIGRATED。
-         *     保存成功后品牌变为单独配置（followsTeamDefault = false），不再接收团队默认监控配置的变更；可通过 POST targets/follow-default 恢复跟随。
+         * 整组替换品牌的监控配置。省略的可用平台停用；已启用但暂不可用的平台保持启用，只有 enabled 为 false 才停用。
+         *     新启用暂不可用的平台返回 400 PLATFORM_UNAVAILABLE，套餐不含的平台返回 400 PLAN_MODEL_NOT_INCLUDED；未知平台返回 400 TARGET_NOT_ALLOWED；平台重复返回 400 DUPLICATE_TARGET；
+         *     频率无效返回 400 FREQUENCY_INVALID；版本不一致返回 409 CONFIG_VERSION_CONFLICT；按旧格式提交（targets）返回 409 CONFIG_FORMAT_CHANGED，
+         *     不做任何写入；监控配置正在升级时启用国内平台返回 503 PLATFORM_CONVERSION_PENDING。
+         *     保存成功后品牌变为单独配置（followsTeamDefault = false），可通过 POST targets/follow-default 恢复跟随。
+         *     响应的 instantCollection 为国内平台的立即采集结果；国外平台从下一轮开始采集。品牌还没有开始监控时不返回该字段。
          */
         put: {
             parameters: {
@@ -26099,9 +26075,9 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/*+json": components["schemas"]["SiteTargetsWrite"];
-                    "application/json": components["schemas"]["SiteTargetsWrite"];
-                    "text/json": components["schemas"]["SiteTargetsWrite"];
+                    "application/*+json": components["schemas"]["SitePlatformsWrite"];
+                    "application/json": components["schemas"]["SitePlatformsWrite"];
+                    "text/json": components["schemas"]["SitePlatformsWrite"];
                 };
             };
             responses: {
@@ -26111,9 +26087,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SiteTargetsView"];
-                        "text/json": components["schemas"]["SiteTargetsView"];
-                        "text/plain": components["schemas"]["SiteTargetsView"];
+                        "application/json": components["schemas"]["SitePlatformsView"];
+                        "text/json": components["schemas"]["SitePlatformsView"];
+                        "text/plain": components["schemas"]["SitePlatformsView"];
                     };
                 };
             };
@@ -26135,16 +26111,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 预估监控目标草稿保存后的每周与下一轮检测次数、积分；只计算，不保存目标、不创建计划或任务。
-         *     草稿校验与保存站点目标（PUT /targets）相同：回答模式不受支持返回 400 ANSWER_MODE_UNSUPPORTED，频率无效返回 400 FREQUENCY_INVALID，
-         *     目标（含回答模式）重复返回 400 DUPLICATE_TARGET；启用单元格超过 20 个不返回 400，而是在 blockers 中报告 MONITORING_TOO_LARGE。
-         *     App 目标开启深度思考（answerMode=deep）的校验也与保存相同：平台未开放时新开启返回 400 ANSWER_MODE_UNSUPPORTED，
-         *     迁移 075 未部署时返回 503 ANSWER_MODE_SCHEMA_NOT_MIGRATED。
-         *     网页端目标（web_collector，只有快速回答）的校验也与保存相同：平台在目录中没有网页端行、或新启用网页入口不可用的平台返回 400 TARGET_NOT_ALLOWED，
-         *     开启深度思考返回 400 ANSWER_MODE_UNSUPPORTED；「网页采集」渠道关闭时网页端目标被忽略（与保存时原样保留一致）。
-         *     草稿含已启用的 App 或网页端目标时响应带 channels（api / app / web 三项），顶层每周数字是三项之和；只有网页端目标的草稿不报告 MONITORING_TARGETS_REQUIRED。
-         *     只有已启用且可参与每日监控的目标计入预估，旧桌面网页采集目标（domestic_collector）与停用目标被忽略。
-         *     下一轮取品牌时区下一个每日监控时刻（每天只有一轮，默认 12:01，可在后台系统设置修改；nextSlotKind 固定为 main），并按采集频率过滤；余额不足只体现在 shortfall。viewer 返回 403。
+         * 预估监控配置草稿保存后的每周与下一轮检测次数、积分；只计算，不保存，也不创建计划或任务。
+         *     请求与保存（PUT /targets）相同；暂不可用的平台不报错，也不计入，在 platforms 中 available 为 false、数量为 0。
+         *     合计含国内与国外平台。因提问规则或人工排除而不采集国内平台的提问见 excludedPrompts，因各自的采集范围而少采平台的提问数见 scopeLimitedPrompts。
+         *     下一轮取品牌监控时区下一个每日监控时刻，并按采集频率过滤；余额不足只体现在 shortfall。
+         *     blockers 只在没有启用任何平台（MONITORING_TARGETS_REQUIRED）或超过规模上限（MONITORING_TOO_LARGE）时有值。
+         *     按旧格式提交（targets）返回 409 CONFIG_FORMAT_CHANGED；viewer 返回 403。
          */
         post: {
             parameters: {
@@ -26159,9 +26131,9 @@ export interface paths {
             /** @description 取消令牌。 */
             requestBody: {
                 content: {
-                    "application/*+json": components["schemas"]["MonitoringTargetsEstimateRequest"];
-                    "application/json": components["schemas"]["MonitoringTargetsEstimateRequest"];
-                    "text/json": components["schemas"]["MonitoringTargetsEstimateRequest"];
+                    "application/*+json": components["schemas"]["PlatformsEstimateRequest"];
+                    "application/json": components["schemas"]["PlatformsEstimateRequest"];
+                    "text/json": components["schemas"]["PlatformsEstimateRequest"];
                 };
             };
             responses: {
@@ -26171,9 +26143,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MonitoringTargetsEstimateView"];
-                        "text/json": components["schemas"]["MonitoringTargetsEstimateView"];
-                        "text/plain": components["schemas"]["MonitoringTargetsEstimateView"];
+                        "application/json": components["schemas"]["PlatformsEstimateView"];
+                        "text/json": components["schemas"]["PlatformsEstimateView"];
+                        "text/plain": components["schemas"]["PlatformsEstimateView"];
                     };
                 };
             };
@@ -26194,12 +26166,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 品牌恢复跟随团队默认监控配置：可监控目标立即替换为团队默认配置（国家 / 语言沿用品牌已有目标，不在默认配置中的可监控目标停用，
-         *     国内网页采集目标不变），目标配置版本加 1，followsTeamDefault 变为 true；之后团队默认配置的变更会自动同步到该品牌。
-         *     团队从未保存过默认配置时按主品牌（团队内最早创建的启用品牌）当前启用的监控单元格替换，主品牌没有启用的监控单元格时按系统基线
-         *     （ChatGPT 快速回答 1次/天）替换，与 GET /team/monitoring-config 显示的单元格相同。权限同保存品牌目标（所有者、管理员、成员；只读成员 403）。
-         *     App 单元格的「开启深度思考」一并替换；平台已不再开放深度思考时，品牌已经开启的保持深度，否则按快速回答替换。
-         *     版本不一致返回 409 CONFIG_VERSION_CONFLICT；品牌已归档返回 404 RESOURCE_NOT_FOUND；迁移 048 未部署返回 503 TEAM_MONITORING_SCHEMA_NOT_MIGRATED。
+         * 品牌恢复跟随团队默认监控配置：监控配置立即替换为团队默认配置，配置版本加 1，followsTeamDefault 变为 true；之后团队默认配置的变更会自动同步到该品牌。
+         *     团队从未保存过默认配置时按主品牌（团队内最早创建的启用品牌）当前启用的平台替换，主品牌没有启用的平台时按系统基线替换，
+         *     与 GET /team/monitoring-config 显示的相同。团队默认配置中暂不可用的平台不会新启用。权限同保存品牌配置（只读成员 403）。
+         *     版本不一致返回 409 CONFIG_VERSION_CONFLICT；品牌已归档返回 404 RESOURCE_NOT_FOUND；监控配置正在升级时返回 503 PLATFORM_CONVERSION_PENDING。
          */
         post: {
             parameters: {
@@ -26226,9 +26196,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SiteTargetsView"];
-                        "text/json": components["schemas"]["SiteTargetsView"];
-                        "text/plain": components["schemas"]["SiteTargetsView"];
+                        "application/json": components["schemas"]["SitePlatformsView"];
+                        "text/json": components["schemas"]["SitePlatformsView"];
+                        "text/plain": components["schemas"]["SitePlatformsView"];
                     };
                 };
             };
@@ -26246,7 +26216,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按站点、状态、Provider 和创建时间稳定分页查询运行历史。 */
+        /** 按站点、状态和创建时间稳定分页查询运行历史；不含系统管理员的测试运行。 */
         get: {
             parameters: {
                 query?: {
@@ -26256,10 +26226,6 @@ export interface paths {
                     from?: string;
                     /** @description 每页数量，范围 1 到 100。 */
                     limit?: number | string;
-                    /** @description 可选 Provider。 */
-                    provider?: string;
-                    /** @description 可选，只接受 android_browser，仅返回历史上显式要求安卓浏览器执行的国内网页运行（安卓网页采集已于 2026-12-11 下线，只读）。 */
-                    requiredWebExecutor?: string;
                     /** @description 可选运行状态。 */
                     status?: string;
                     /** @description 可选创建时间上界，含端点。 */
@@ -26491,10 +26457,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 读取团队默认监控配置（模型 × 回答模式 × 采集频率）及团队内各启用品牌的跟随状态与已启用的监控单元格；所有角色可读，
-         *     canEdit 只对团队所有者或管理员为 true。从未保存过时 configVersion 为 0，cells 取主品牌（团队内最早创建的启用品牌）当前启用的
-         *     监控单元格（defaultSource = main_brand，并返回主品牌标识与名称）；没有主品牌或主品牌没有启用的监控单元格时为系统基线
-         *     （团队目录中全部可用的 App 国内平台与 Cloro 模型，默认回答模式 1次/天；体验版只有 App 国内平台；没有可用模型时为空；defaultSource = baseline）。
+         * 读取团队默认监控配置（启用的平台与采集频率）及团队内各启用品牌的跟随状态与已启用的平台；所有角色可读，
+         *     canEdit 只对团队所有者或管理员为 true。从未保存过时 configVersion 为 0，platforms 取主品牌（团队内最早创建的启用品牌）当前启用的平台
+         *     （defaultSource = main_brand，并返回主品牌标识与名称）；没有主品牌或主品牌没有启用的平台时为系统基线
+         *     （团队目录中全部可用的平台，1天1次；defaultSource = baseline）。
          */
         get: {
             parameters: {
@@ -26552,10 +26518,8 @@ export interface paths {
             };
         };
         /**
-         * 保存团队默认监控配置，并在同一事务内同步到团队内所有启用且跟随的品牌：跟随品牌的可监控目标替换为新配置（国家 / 语言沿用品牌已有目标，
-         *     被移除的单元格停用，国内网页采集目标不变），各品牌目标配置版本加 1；单独配置的品牌不受影响。从下一个尚未冻结的时隙开始生效，不补采。
-         *     App 单元格（provider=app_collector）的「开启深度思考」（answerMode=deep）随单元格同步到跟随品牌；平台已不再开放深度思考时，
-         *     已经开启深度思考的品牌保持深度，其他品牌按快速回答同步（未开放的平台从不新开启深度思考）。
+         * 保存团队默认监控配置，并在同一事务内同步到团队内所有启用且跟随的品牌：跟随品牌的监控配置替换为新配置，配置版本加 1；单独配置的品牌不受影响。
+         *     规则同品牌配置：省略的可用平台停用，已启用但暂不可用的平台只有 enabled 为 false 才停用；暂不可用的平台不会在还没有启用它的品牌上新启用。
          *     仅团队所有者或管理员可调用。
          */
         put: {
@@ -26568,9 +26532,9 @@ export interface paths {
             /** @description 取消令牌。 */
             requestBody: {
                 content: {
-                    "application/*+json": components["schemas"]["TeamMonitoringConfigWrite"];
-                    "application/json": components["schemas"]["TeamMonitoringConfigWrite"];
-                    "text/json": components["schemas"]["TeamMonitoringConfigWrite"];
+                    "application/*+json": components["schemas"]["TeamMonitoringPlatformsWrite"];
+                    "application/json": components["schemas"]["TeamMonitoringPlatformsWrite"];
+                    "text/json": components["schemas"]["TeamMonitoringPlatformsWrite"];
                 };
             };
             responses: {
@@ -26586,9 +26550,8 @@ export interface paths {
                     };
                 };
                 /**
-                 * @description 单元格为空（MONITORING_TARGETS_REQUIRED）、超过 20 个（MONITORING_TOO_LARGE）、重复（DUPLICATE_TARGET）、
-                 *         不可参与每日监控或不在目录中（TARGET_NOT_ALLOWED）、回答模式不受支持（ANSWER_MODE_UNSUPPORTED，含 App 单元格在未开放深度思考的平台上
-                 *         新开启深度思考）或频率无效（FREQUENCY_INVALID）。
+                 * @description 没有启用任何平台（MONITORING_TARGETS_REQUIRED）、重复（DUPLICATE_TARGET）、未知平台（TARGET_NOT_ALLOWED）、
+                 *         新启用暂不可用的平台（PLATFORM_UNAVAILABLE）、套餐不含的平台（PLAN_MODEL_NOT_INCLUDED）或频率无效（FREQUENCY_INVALID）。
                  */
                 400: {
                     headers: {
@@ -26622,7 +26585,7 @@ export interface paths {
                         "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
                     };
                 };
-                /** @description 团队默认配置版本已变化（CONFIG_VERSION_CONFLICT）。 */
+                /** @description 团队默认配置版本已变化（CONFIG_VERSION_CONFLICT），或按旧格式提交（CONFIG_FORMAT_CHANGED，不做任何写入）。 */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -26634,9 +26597,8 @@ export interface paths {
                     };
                 };
                 /**
-                 * @description 迁移 048 尚未部署（TEAM_MONITORING_SCHEMA_NOT_MIGRATED）；或含 every_three_days（3天1次）单元格、
-                 *         或含 weekly 以外频率（含省略频率时的 daily）的 App 单元格（provider=app_collector），而迁移 055 尚未部署（FREQUENCY_SCHEMA_NOT_MIGRATED）；
-                 *         或含开启深度思考（answerMode=deep）的 App 单元格，而迁移 075 尚未部署（ANSWER_MODE_SCHEMA_NOT_MIGRATED）。
+                 * @description 监控配置正在升级（PLATFORM_CONVERSION_PENDING），或所需的数据库迁移尚未部署（TEAM_MONITORING_SCHEMA_NOT_MIGRATED、
+                 *         FREQUENCY_SCHEMA_NOT_MIGRATED）。
                  */
                 503: {
                     headers: {
@@ -26668,8 +26630,7 @@ export interface paths {
         put?: never;
         /**
          * 预估团队默认监控配置草稿对所有启用且跟随品牌的影响：各品牌与合计的每周检测 / 积分、下一轮积分、阻断项，以及团队余额与缺口；
-         *     只计算，不保存。校验与保存相同，但单元格超过 20 个不返回 400，而在各品牌的 blockers 中报告；余额不足只体现在 shortfall。
-         *     品牌草稿含 App 或网页端单元格时，该品牌行带 channels（api / app / web），口径与品牌目标预估相同。
+         *     只计算，不保存。口径与品牌监控配置预估相同：暂不可用的平台不报错，也不计入；余额不足只体现在 shortfall。
          *     仅团队所有者或管理员可调用（响应包含团队余额）。
          */
         post: {
@@ -26699,10 +26660,7 @@ export interface paths {
                         "text/plain": components["schemas"]["TeamMonitoringEstimateView"];
                     };
                 };
-                /**
-                 * @description 单元格为空、重复、不可参与每日监控、回答模式不受支持（含 App 单元格在未开放深度思考的平台上新开启深度思考）
-                 *         或频率无效（错误码同保存）。
-                 */
+                /** @description 没有启用任何平台、重复、未知平台或频率无效（错误码同保存）。 */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -26735,10 +26693,7 @@ export interface paths {
                         "text/plain": components["schemas"]["MonitoringAnswerErrorResponse"];
                     };
                 };
-                /**
-                 * @description 迁移 048 尚未部署（TEAM_MONITORING_SCHEMA_NOT_MIGRATED）；或含开启深度思考（answerMode=deep）的 App 单元格，
-                 *         而迁移 075 尚未部署（ANSWER_MODE_SCHEMA_NOT_MIGRATED）。
-                 */
+                /** @description 所需的数据库迁移尚未部署（TEAM_MONITORING_SCHEMA_NOT_MIGRATED）。 */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -26764,20 +26719,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 团队级跨品牌汇总：每个启用品牌的提及率、曝光分数、平均排名、监控提问数及环比，提问、分组、竞品、文章计数与启用的监控目标；所有角色可读。 */
+        /** 团队级跨品牌汇总：每个启用品牌的提及率、曝光分数、平均排名、监控提问数及环比，提问、分组、竞品、文章计数与启用的平台；所有角色可读。 */
         get: {
             parameters: {
                 query?: {
-                    /** @description 实际采集渠道 all、app、api 或 web。 */
-                    collectionScope?: string;
-                    /** @description 设备筛选：desktop 或 android，省略时统计全部设备。 */
-                    device?: string;
-                    /** @description 可选引擎；省略时统计全部。 */
+                    /** @description 可选平台标识；省略时统计全部。 */
                     engine?: string;
                     /** @description 起点（含）：带时区的 ISO 时间；默认最近 7 个当地自然日的起点。 */
                     from?: string;
-                    /** @description 可选 Provider（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi、packy_yuanbao、domestic_collector、web_collector）；省略时统计全部。 */
-                    provider?: string;
                     /** @description 可选品牌工作区标识；省略时返回全部启用品牌。 */
                     siteId?: string;
                     /** @description IANA 时区；默认最早创建的启用品牌时区，没有品牌时为 Asia/Shanghai。 */
@@ -26819,7 +26768,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 返回当前租户的一条 Cloro Check 及其引用。 */
+        /** 返回当前租户的一条检测及其引用；系统管理员的测试回答返回 404。 */
         get: {
             parameters: {
                 query?: {
@@ -26888,15 +26837,15 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 由有写权限的成员创建一次可见性运行。`previewId` / `targetIds` / `tagIds` 与 `targets` 两种形态走 API 回答 Provider，
+         * 由有写权限的成员创建一次可见性运行。`previewId` / `targetIds` / `tagIds` 与 `targets` 两种形态采集国外平台，
          *     按每日监控同价预占积分（检测数 × 10），余额不足返回 402 `CREDIT_INSUFFICIENT` 且不创建运行；同一 Idempotency-Key 重放不重复预占。
-         *     `platforms` 形态走国内网页采集通道，不计费：非 Development 环境只允许系统管理员发起（否则 403 `ADMIN_REQUIRED`），
+         *     国内平台只按每日监控自动采集，选择它们返回 400 `PLATFORM_MANUAL_RUN_UNSUPPORTED`。
+         *     `platforms` 形态只供系统管理员测试，不计费：非 Development 环境由其他人发起返回 403 `ADMIN_REQUIRED`，
          *     最多 200 个 Prompt、20 个平台入口（超出返回 400 `INVALID_RUN`）。运行的发起人标识由服务端写入，请求中的 requestedBy 不被存储。
-         *     已在全系统停用的模型（后台模型可见性开关）不会被采集：所选目标或平台中的这些模型被剔除、只采集其余模型并按其余模型预占积分；
-         *     所选全部为已停用模型时返回 400 `MODEL_DISABLED`，不创建运行。使用 `previewId` 时预览按整体冻结、不能只运行其中一部分：
-         *     预览中任一模型已停用即返回 400 `MODEL_DISABLED`（请在该模型重新启用后或取消选择后重新预览），不创建运行。
-         *     已关闭的采集渠道（后台采集渠道开关；「国内 API 提问」不含经 Cloro 接入的国际模型）同样被剔除：所选全部属于已关闭渠道时返回 400
-         *     `CHANNEL_DISABLED`；预览中任一目标属于已关闭渠道时返回 400 `CHANNEL_DISABLED`。模型停用与渠道关闭同时命中时报 `MODEL_DISABLED`。
+         *     已在全系统停用的模型不会被采集：所选目标中的这些模型被剔除、只采集其余模型并按其余模型预占积分；
+         *     所选全部为已停用模型时返回 400 `MODEL_DISABLED`，不创建运行。暂不可用的平台同样被剔除，所选全部暂不可用时返回 400 `PLATFORM_UNAVAILABLE`。
+         *     使用 `previewId` 时预览按整体冻结、不能只运行其中一部分：预览中任一模型已停用返回 400 `MODEL_DISABLED`，
+         *     任一平台暂不可用返回 400 `PLATFORM_UNAVAILABLE`，不创建运行；请取消选择后重新预览。
          */
         post: {
             parameters: {
@@ -26984,7 +26933,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查询运行概要。 */
+        /** 查询运行概要；platformKeys 为运行包含的平台。系统管理员的测试运行对其他人返回 404。 */
         get: {
             parameters: {
                 query?: never;
@@ -27042,13 +26991,11 @@ export interface paths {
                 query?: {
                     /** @description 上页返回的不透明游标。 */
                     cursor?: string;
-                    /** @description 可选的引擎（Cloro 引擎、doubao、deepseek、qwen、zhipu_qingyan、kimi、tencent_yuanbao 或 ernie）；App 与网页端周期运行按平台代码筛选（ernie 只有网页端），网页节点测试运行不支持。 */
+                    /** @description 可选的平台标识，例如 doubao、chatgpt。 */
                     engine?: string;
                     /** @description 每页数量，范围 1 到 100。 */
                     limit?: number | string;
-                    /** @description 可选的 Provider 过滤；API 回答 Provider 运行只接受其自身 Provider（cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi 或 packy_yuanbao），App 周期运行只接受 app_collector，网页端周期运行只接受 web_collector，网页节点测试运行只接受 domestic_collector。 */
-                    provider?: string;
-                    /** @description 可选的检查状态；App 与网页端周期运行中未采集的检查为 cancelled，错误码是未采集原因码。 */
+                    /** @description 可选的检查状态；本周期没有采集到的国内检测为 cancelled，errorCode 是未采集原因码。 */
                     status?: string;
                 };
                 header?: never;
@@ -27100,7 +27047,7 @@ export interface paths {
                                 };
                                 /** @description 规范化回答正文。 */
                                 answer: {
-                                    /** @description 旧版 Cloro 记录中与已存正文不同的上游原文。可用时供阅读和复制。 */
+                                    /** @description 旧版记录中与已存正文不同的平台原文。可用时供阅读和复制。 */
                                     originalText?: null | string;
                                     /** @description 采集时保存的正文；分析证据的字符偏移以此为准。 */
                                     text: string;
@@ -27115,8 +27062,6 @@ export interface paths {
                                  * @description 采集 UTC 时间。
                                  */
                                 capturedAt: null | string;
-                                /** @description 采集模式，固定 scraped。 */
-                                captureMode: string;
                                 /**
                                  * Format: uuid
                                  * @description 检查标识。
@@ -27141,31 +27086,40 @@ export interface paths {
                                     /** @description 规范化 URL。 */
                                     url: string;
                                 }[];
+                                /** @description 回答的引用来源概况。 */
+                                citationSummary?: {
+                                    /**
+                                     * Format: int32
+                                     * @description 平台展示的来源总数；平台不显示总数或没有记录时为空。大于 Usable 表示没有取全。
+                                     */
+                                    displayed: null | number | string;
+                                    /** @description 回答引用来源的读取状态。 */
+                                    status: number;
+                                    /**
+                                     * Format: int64
+                                     * @description 能拿到可用网址的来源数。
+                                     */
+                                    usable: number | string;
+                                };
                                 /** @description 国家代码。 */
                                 country: string;
-                                /** @description Cloro 采集设备，历史桌面回答为 desktop，安卓移动网页为 android；其他来源为空。 */
-                                device?: null | string;
                                 /**
                                  * Format: int32
                                  * @description 从提交到完成的毫秒数。
                                  */
                                 durationMs: null | number | string;
-                                /** @description 请求引擎。 */
+                                /** @description 平台标识，与 PlatformKey 同值。 */
                                 engine: string;
-                                /** @description 稳定错误码。 */
+                                /** @description 对外原因码（NOT_COLLECTED_* 或 PLATFORM_UNAVAILABLE）；没有错误时为空。 */
                                 errorCode: null | string;
-                                /** @description 安全错误摘要。 */
+                                /** @description 原因说明；没有错误时为空。 */
                                 errorMessage: null | string;
-                                /** @description 证据类别，固定 observed_surface。 */
-                                evidenceClass: string;
-                                /** @description Cloro 外部任务标识。 */
-                                externalTaskId: null | string;
                                 /** @description 区域语言。 */
                                 locale: string;
                                 /** @description 实际模型版本。 */
                                 modelVersion: null | string;
-                                /** @description 解析器版本。 */
-                                parserVersion: null | string;
+                                /** @description 平台标识。 */
+                                platformKey: string;
                                 /**
                                  * Format: uuid
                                  * @description Prompt 标识。
@@ -27180,19 +27134,11 @@ export interface paths {
                                  * @description 采集时 Prompt 版本标识。
                                  */
                                 promptVersionId?: null | string;
-                                /** @description Provider。 */
-                                provider: string;
-                                /** @description 关联 Provider Task 状态。 */
-                                providerTaskState: null | string;
                                 /**
-                                 * @description Provider 搜索词字段的可用状态。
+                                 * @description 搜索词的可用状态。
                                  * @default unknown
                                  */
                                 queryAvailability?: string;
-                                /** @description 超限响应的摘要标识；不代表可下载地址。 */
-                                rawResponseRef: null | string;
-                                /** @description 脱敏响应的 SHA-256。 */
-                                rawResponseSha256: null | string;
                                 /** @description 保存结果的质量信息；空值或未知版本不证明历史结果完整。 */
                                 resultQuality?: {
                                     /** @description 无回答的已知原因：ai_overview_not_shown 表示 Google 搜索结果页未展示 AI 概览；empty_answer 表示接口正常返回但正文为空；safety_filtered 表示提供方输出审核移除了回答（三者仍为成功的无回答，不计入可见率分母）；无已知原因或历史未知时为空。 */
@@ -27264,14 +27210,14 @@ export interface paths {
                                  * @default false
                                  */
                                 snapshotMissing?: boolean;
-                                /** @description 检查状态。 */
+                                /** @description 检查状态；本周期没有采集到的为 cancelled。 */
                                 status: string;
                                 /**
                                  * Format: int32
                                  * @description 采集时的主体配置版本。
                                  */
                                 subjectConfigVersion?: null | number | string;
-                                /** @description Provider 返回的搜索词。 */
+                                /** @description 平台实际使用的搜索词。 */
                                 webQueries: string[];
                             }[];
                             /** @description 下一页不透明游标；没有下一页时为空。 */
@@ -27311,7 +27257,7 @@ export interface paths {
                                 };
                                 /** @description 规范化回答正文。 */
                                 answer: {
-                                    /** @description 旧版 Cloro 记录中与已存正文不同的上游原文。可用时供阅读和复制。 */
+                                    /** @description 旧版记录中与已存正文不同的平台原文。可用时供阅读和复制。 */
                                     originalText?: null | string;
                                     /** @description 采集时保存的正文；分析证据的字符偏移以此为准。 */
                                     text: string;
@@ -27326,8 +27272,6 @@ export interface paths {
                                  * @description 采集 UTC 时间。
                                  */
                                 capturedAt: null | string;
-                                /** @description 采集模式，固定 scraped。 */
-                                captureMode: string;
                                 /**
                                  * Format: uuid
                                  * @description 检查标识。
@@ -27352,31 +27296,40 @@ export interface paths {
                                     /** @description 规范化 URL。 */
                                     url: string;
                                 }[];
+                                /** @description 回答的引用来源概况。 */
+                                citationSummary?: {
+                                    /**
+                                     * Format: int32
+                                     * @description 平台展示的来源总数；平台不显示总数或没有记录时为空。大于 Usable 表示没有取全。
+                                     */
+                                    displayed: null | number | string;
+                                    /** @description 回答引用来源的读取状态。 */
+                                    status: number;
+                                    /**
+                                     * Format: int64
+                                     * @description 能拿到可用网址的来源数。
+                                     */
+                                    usable: number | string;
+                                };
                                 /** @description 国家代码。 */
                                 country: string;
-                                /** @description Cloro 采集设备，历史桌面回答为 desktop，安卓移动网页为 android；其他来源为空。 */
-                                device?: null | string;
                                 /**
                                  * Format: int32
                                  * @description 从提交到完成的毫秒数。
                                  */
                                 durationMs: null | number | string;
-                                /** @description 请求引擎。 */
+                                /** @description 平台标识，与 PlatformKey 同值。 */
                                 engine: string;
-                                /** @description 稳定错误码。 */
+                                /** @description 对外原因码（NOT_COLLECTED_* 或 PLATFORM_UNAVAILABLE）；没有错误时为空。 */
                                 errorCode: null | string;
-                                /** @description 安全错误摘要。 */
+                                /** @description 原因说明；没有错误时为空。 */
                                 errorMessage: null | string;
-                                /** @description 证据类别，固定 observed_surface。 */
-                                evidenceClass: string;
-                                /** @description Cloro 外部任务标识。 */
-                                externalTaskId: null | string;
                                 /** @description 区域语言。 */
                                 locale: string;
                                 /** @description 实际模型版本。 */
                                 modelVersion: null | string;
-                                /** @description 解析器版本。 */
-                                parserVersion: null | string;
+                                /** @description 平台标识。 */
+                                platformKey: string;
                                 /**
                                  * Format: uuid
                                  * @description Prompt 标识。
@@ -27391,19 +27344,11 @@ export interface paths {
                                  * @description 采集时 Prompt 版本标识。
                                  */
                                 promptVersionId?: null | string;
-                                /** @description Provider。 */
-                                provider: string;
-                                /** @description 关联 Provider Task 状态。 */
-                                providerTaskState: null | string;
                                 /**
-                                 * @description Provider 搜索词字段的可用状态。
+                                 * @description 搜索词的可用状态。
                                  * @default unknown
                                  */
                                 queryAvailability?: string;
-                                /** @description 超限响应的摘要标识；不代表可下载地址。 */
-                                rawResponseRef: null | string;
-                                /** @description 脱敏响应的 SHA-256。 */
-                                rawResponseSha256: null | string;
                                 /** @description 保存结果的质量信息；空值或未知版本不证明历史结果完整。 */
                                 resultQuality?: {
                                     /** @description 无回答的已知原因：ai_overview_not_shown 表示 Google 搜索结果页未展示 AI 概览；empty_answer 表示接口正常返回但正文为空；safety_filtered 表示提供方输出审核移除了回答（三者仍为成功的无回答，不计入可见率分母）；无已知原因或历史未知时为空。 */
@@ -27475,14 +27420,14 @@ export interface paths {
                                  * @default false
                                  */
                                 snapshotMissing?: boolean;
-                                /** @description 检查状态。 */
+                                /** @description 检查状态；本周期没有采集到的为 cancelled。 */
                                 status: string;
                                 /**
                                  * Format: int32
                                  * @description 采集时的主体配置版本。
                                  */
                                 subjectConfigVersion?: null | number | string;
-                                /** @description Provider 返回的搜索词。 */
+                                /** @description 平台实际使用的搜索词。 */
                                 webQueries: string[];
                             }[];
                             /** @description 下一页不透明游标；没有下一页时为空。 */
@@ -27522,7 +27467,7 @@ export interface paths {
                                 };
                                 /** @description 规范化回答正文。 */
                                 answer: {
-                                    /** @description 旧版 Cloro 记录中与已存正文不同的上游原文。可用时供阅读和复制。 */
+                                    /** @description 旧版记录中与已存正文不同的平台原文。可用时供阅读和复制。 */
                                     originalText?: null | string;
                                     /** @description 采集时保存的正文；分析证据的字符偏移以此为准。 */
                                     text: string;
@@ -27537,8 +27482,6 @@ export interface paths {
                                  * @description 采集 UTC 时间。
                                  */
                                 capturedAt: null | string;
-                                /** @description 采集模式，固定 scraped。 */
-                                captureMode: string;
                                 /**
                                  * Format: uuid
                                  * @description 检查标识。
@@ -27563,31 +27506,40 @@ export interface paths {
                                     /** @description 规范化 URL。 */
                                     url: string;
                                 }[];
+                                /** @description 回答的引用来源概况。 */
+                                citationSummary?: {
+                                    /**
+                                     * Format: int32
+                                     * @description 平台展示的来源总数；平台不显示总数或没有记录时为空。大于 Usable 表示没有取全。
+                                     */
+                                    displayed: null | number | string;
+                                    /** @description 回答引用来源的读取状态。 */
+                                    status: number;
+                                    /**
+                                     * Format: int64
+                                     * @description 能拿到可用网址的来源数。
+                                     */
+                                    usable: number | string;
+                                };
                                 /** @description 国家代码。 */
                                 country: string;
-                                /** @description Cloro 采集设备，历史桌面回答为 desktop，安卓移动网页为 android；其他来源为空。 */
-                                device?: null | string;
                                 /**
                                  * Format: int32
                                  * @description 从提交到完成的毫秒数。
                                  */
                                 durationMs: null | number | string;
-                                /** @description 请求引擎。 */
+                                /** @description 平台标识，与 PlatformKey 同值。 */
                                 engine: string;
-                                /** @description 稳定错误码。 */
+                                /** @description 对外原因码（NOT_COLLECTED_* 或 PLATFORM_UNAVAILABLE）；没有错误时为空。 */
                                 errorCode: null | string;
-                                /** @description 安全错误摘要。 */
+                                /** @description 原因说明；没有错误时为空。 */
                                 errorMessage: null | string;
-                                /** @description 证据类别，固定 observed_surface。 */
-                                evidenceClass: string;
-                                /** @description Cloro 外部任务标识。 */
-                                externalTaskId: null | string;
                                 /** @description 区域语言。 */
                                 locale: string;
                                 /** @description 实际模型版本。 */
                                 modelVersion: null | string;
-                                /** @description 解析器版本。 */
-                                parserVersion: null | string;
+                                /** @description 平台标识。 */
+                                platformKey: string;
                                 /**
                                  * Format: uuid
                                  * @description Prompt 标识。
@@ -27602,19 +27554,11 @@ export interface paths {
                                  * @description 采集时 Prompt 版本标识。
                                  */
                                 promptVersionId?: null | string;
-                                /** @description Provider。 */
-                                provider: string;
-                                /** @description 关联 Provider Task 状态。 */
-                                providerTaskState: null | string;
                                 /**
-                                 * @description Provider 搜索词字段的可用状态。
+                                 * @description 搜索词的可用状态。
                                  * @default unknown
                                  */
                                 queryAvailability?: string;
-                                /** @description 超限响应的摘要标识；不代表可下载地址。 */
-                                rawResponseRef: null | string;
-                                /** @description 脱敏响应的 SHA-256。 */
-                                rawResponseSha256: null | string;
                                 /** @description 保存结果的质量信息；空值或未知版本不证明历史结果完整。 */
                                 resultQuality?: {
                                     /** @description 无回答的已知原因：ai_overview_not_shown 表示 Google 搜索结果页未展示 AI 概览；empty_answer 表示接口正常返回但正文为空；safety_filtered 表示提供方输出审核移除了回答（三者仍为成功的无回答，不计入可见率分母）；无已知原因或历史未知时为空。 */
@@ -27686,14 +27630,14 @@ export interface paths {
                                  * @default false
                                  */
                                 snapshotMissing?: boolean;
-                                /** @description 检查状态。 */
+                                /** @description 检查状态；本周期没有采集到的为 cancelled。 */
                                 status: string;
                                 /**
                                  * Format: int32
                                  * @description 采集时的主体配置版本。
                                  */
                                 subjectConfigVersion?: null | number | string;
-                                /** @description Provider 返回的搜索词。 */
+                                /** @description 平台实际使用的搜索词。 */
                                 webQueries: string[];
                             }[];
                             /** @description 下一页不透明游标；没有下一页时为空。 */
@@ -27908,6 +27852,9 @@ export interface paths {
          *     响应里的 cooldownUntil 是处理后绑定仍在生效的冷却截止时间；任务终态时它预留的积分随即释放。
          *     还没有被运营批准的绑定的上报不生效：响应是绑定的当前状态，带任务时 taskDisposition 为 stale。
          *     answer_mode_unconfirmed 只能在 pre_send 上报（其他阶段 400 INVALID_FAILURE）：绑定状态不变，任务重新排队，记为这台设备的一次未发题尝试，不扣积分。
+         *     领取响应带 citationRule 的任务，citation_incomplete 是明确失败：不再在本渠道重新提问，任务终态（taskDisposition 为 failed）；其余任务照常重新排队。
+         *     任务有可用的备用渠道时，明确失败、重试预算用尽或已过切换时刻的失败会把任务转到备用渠道，taskDisposition 为 requeued，本节点不会再领到它。
+         *     任务转走之后才到的上报（本绑定持有过该 leaseVersion）返回 200，taskDisposition 为 stale。
          */
         post: {
             parameters: {
@@ -28052,6 +27999,8 @@ export interface paths {
          *     同一任务同一 idempotencyKey：内容相同返回 duplicate，不同返回 409 RESULT_IDEMPOTENCY_CONFLICT。
          *     回答与提问原文相同（忽略空白）返回 400 ECHO_ANSWER；任务带要求的回答模式而 confirmedAnswerMode 缺失或不同返回 400 ANSWER_MODE_MISMATCH
          *     （两者都不入库、不扣积分）；校验或上限不满足返回 400 INVALID_RESULT；任务不存在返回 404 TASK_NOT_FOUND。
+         *     领取响应带 citationRule 的任务，没有引用来源或可用来源不足 80% 时返回 200 stale，并带 reason（citation_unqualified）与 citations 计数：
+         *     回答不入库、不扣积分，任务结束或转到备用渠道，采集端不要重交，也不要重新提问；重放同一结果返回 duplicate 和同一个 reason。
          *     接受后该检测结算领取时预留的积分（快速 10、深度思考 15）；没有 URL 的引用不进入引用表，只随回答保存。绑定和账号代号由控制面从租约取，不在请求里。
          */
         post: {
@@ -28644,6 +28593,11 @@ export interface components {
             /** @description User-Agent（最多 512 字符）。 */
             userAgent: null | string;
         };
+        /**
+         * @description 任务监控的采集渠道；比主备渠道多一个 api。
+         * @enum {string}
+         */
+        AdminMonitoringChannel: "api" | "app" | "web";
         /** @description 失败原因的一行。 */
         AdminMonitoringFailureReason: {
             /** @description 类别：failed（采集失败）或 not_collected（未采集）。 */
@@ -28685,11 +28639,31 @@ export interface components {
              * @description 这份实时数据的计算时间（UTC）。
              */
             asOf: string;
-            /** @description 按 Provider 与模型的分组，只列出计数不全为 0 的组。 */
-            groups: components["schemas"]["AdminMonitoringLiveGroup"][];
             /**
              * Format: date-time
              * @description 最早一条仍在排队的检测的创建时间（UTC）；没有排队的检测时为空。
+             */
+            oldestQueuedAt: null | string;
+            /** @description 按平台、再按渠道的分组，只列出计数不全为 0 的渠道；按模型目录顺序。 */
+            platforms: components["schemas"]["AdminMonitoringLivePlatform"][];
+            /**
+             * Format: int64
+             * @description 排队中的检测数。
+             */
+            queued: number | string;
+            /**
+             * Format: int64
+             * @description 执行中的检测数。
+             */
+            running: number | string;
+        };
+        /** @description 实时部分的一个渠道行。 */
+        AdminMonitoringLiveChannel: {
+            /** @description 渠道：api（国外平台、公开榜单与历史官方接口）、app、web（网页端，含旧桌面网页采集与网页节点测试运行）。 */
+            channel: components["schemas"]["AdminMonitoringChannel"];
+            /**
+             * Format: date-time
+             * @description 该渠道最早一条仍在排队的检测的创建时间（UTC）；没有时为空。
              */
             oldestQueuedAt: null | string;
             /**
@@ -28703,31 +28677,12 @@ export interface components {
              */
             running: number | string;
         };
-        /** @description 实时部分的一个分组（Provider 与模型）。 */
-        AdminMonitoringLiveGroup: {
-            /** @description 渠道：api、app、web。 */
-            channel: string;
-            /** @description 模型引擎代码。 */
-            engine: string;
-            /** @description 模型显示名；模型目录里没有的引擎原样返回引擎代码。 */
-            engineName: string;
-            /**
-             * Format: date-time
-             * @description 该组最早一条仍在排队的检测的创建时间（UTC）；没有时为空。
-             */
-            oldestQueuedAt: null | string;
-            /** @description Provider；检测上没有 Provider 时为 unknown。 */
-            provider: string;
-            /**
-             * Format: int64
-             * @description 排队中的检测数。
-             */
-            queued: number | string;
-            /**
-             * Format: int64
-             * @description 执行中的检测数。
-             */
-            running: number | string;
+        /** @description 实时部分的一个平台。 */
+        AdminMonitoringLivePlatform: {
+            /** @description 各渠道的计数，按 api、app、web 的顺序。 */
+            channels: components["schemas"]["AdminMonitoringLiveChannel"][];
+            /** @description 平台代码（模型引擎代码）。 */
+            platformKey: string;
         };
         /** @description 逾期计划列表的一页（逾期最久的在前）。 */
         AdminMonitoringOverduePage: {
@@ -28738,7 +28693,7 @@ export interface components {
         };
         /** @description 逾期未生成时隙的计划：已启用，下一个时隙时间早于当前时间 15 分钟以上。 */
         AdminMonitoringOverdueSchedule: {
-            /** @description 计划类型：daily、app、web（网页端计划）、custom。 */
+            /** @description 计划类型：daily、domestic（国内平台计划）、app、web、custom。 */
             kind: string;
             /** @description 计划名称。 */
             name: string;
@@ -28763,7 +28718,7 @@ export interface components {
             tenant: components["schemas"]["AdminMonitoringTenantRef"];
             /** @description 计划时区。 */
             timeZone: string;
-            /** @description 计划变体：main、night（凌晨计划，已停用，只出现在历史时隙）、app、app_evening（App 晚间计划，已停用，只出现在历史时隙）、web（网页端计划）、custom。 */
+            /** @description 计划变体：main、domestic（国内平台计划）、custom，以及只出现在历史时隙的 night（凌晨计划）、app（App 计划）、app_evening（App 晚间计划）、web（网页端计划）。 */
             variant: string;
         };
         /** @description 全平台任务大盘概览。 */
@@ -28824,8 +28779,13 @@ export interface components {
         };
         /** @description 轮次列表的一行。 */
         AdminMonitoringRunItem: {
-            /** @description 渠道：取第一个 Provider 的渠道（api、app、web）。 */
-            channel: string;
+            /**
+             * Format: int64
+             * @description 由备用渠道补采的任务数。
+             */
+            backupTasks: number | string;
+            /** @description 实际采集用到的渠道，按 api、app、web 的顺序；没有目标时为空数组。 */
+            channels: string[];
             /** @description 检测数。 */
             checks: components["schemas"]["AdminMonitoringRunChecks"];
             /**
@@ -28850,7 +28810,7 @@ export interface components {
             failureRate: null | number | string;
             /** @description 是否由计划时隙创建（requested_by 以 schedule: 开头）。 */
             fromSchedule: boolean;
-            /** @description 轮次包含的 Provider，按目标顺序去重（一个计划轮次可以含多个 Provider）。 */
+            /** @description 实际采集用到的 Provider，去重（一个轮次可以含多个）：国内平台的轮次取检测上的，其余按目标顺序。 */
             providers: string[];
             /**
              * Format: uuid
@@ -28880,7 +28840,7 @@ export interface components {
         };
         /** @description 时隙所属的计划。 */
         AdminMonitoringScheduleRef: {
-            /** @description 计划类型：daily、app、web（网页端计划）、custom。 */
+            /** @description 计划类型：daily、domestic（国内平台计划）、app、web、custom。 */
             kind: string;
             /** @description 计划名称。 */
             name: string;
@@ -28889,7 +28849,7 @@ export interface components {
              * @description 计划标识。
              */
             scheduleId: string;
-            /** @description 计划变体：main、night（凌晨计划，已停用，只出现在历史时隙）、app、app_evening（App 晚间计划，已停用，只出现在历史时隙）、web（网页端计划）、custom。 */
+            /** @description 计划变体：main、domestic（国内平台计划）、custom，以及只出现在历史时隙的 night（凌晨计划）、app（App 计划）、app_evening（App 晚间计划）、web（网页端计划）。 */
             variant: string;
         };
         /** @description 任务监控里的品牌。 */
@@ -28912,7 +28872,7 @@ export interface components {
              */
             count: number | string;
             /**
-             * @description 是否在「正常跳过」名单内（MONITORING_NOT_DUE、MONITORING_ALREADY_COLLECTED、INITIAL_RUN_ALREADY_EXECUTED、SCHEDULE_DISABLED）。
+             * @description 是否在「正常跳过」名单内（MONITORING_NOT_DUE、MONITORING_ALREADY_COLLECTED、INITIAL_RUN_ALREADY_EXECUTED、SCHEDULE_DISABLED、PLAN_RETIRED）。
              *     名单外的码一律算异常，包括 UNKNOWN 和以后新增的码。
              */
             normal: boolean;
@@ -28929,7 +28889,7 @@ export interface components {
              * @description 物化时间（UTC）。
              */
             createdAt: string;
-            /** @description 是否为 App 或网页端的即时或补采时隙。 */
+            /** @description 是否为国内平台计划（以及历史的 App、网页端计划）的即时或补采时隙。 */
             instant: boolean;
             /** @description 本地时隙键（计划时区）。 */
             localSlotKey: string;
@@ -28969,7 +28929,7 @@ export interface components {
         };
         /** @description 一种计划类型当天的时隙数。 */
         AdminMonitoringSlotKindSummary: {
-            /** @description 计划类型：daily、app、web（网页端计划）、custom。 */
+            /** @description 计划类型：daily、domestic（国内平台计划）、app、web、custom。 */
             kind: string;
             /** @description 按执行结果的时隙数。 */
             outcomes: components["schemas"]["AdminMonitoringSlotOutcomeCounts"];
@@ -29075,7 +29035,7 @@ export interface components {
         };
         /** @description 某一天的时隙汇总。 */
         AdminMonitoringSlotSummary: {
-            /** @description 计划类型 × 执行结果，固定四行：daily、app、web、custom。 */
+            /** @description 计划类型 × 执行结果，固定五行：daily、domestic、app、web、custom。 */
             byKind: components["schemas"]["AdminMonitoringSlotKindSummary"][];
             /**
              * Format: int64
@@ -29106,13 +29066,18 @@ export interface components {
              */
             tenantId: string;
         };
-        /** @description 窗口部分的一个分组（Provider 与模型）。 */
-        AdminMonitoringWindowGroup: {
-            /** @description 渠道：api、app、web。 */
-            channel: string;
+        /** @description 窗口部分的一个渠道行。检测转备用后只计在最终的渠道上。 */
+        AdminMonitoringWindowChannel: {
             /**
              * Format: int64
-             * @description 桌面网页采集器终态失败的采集任务数（不含网页节点任务）；只有 web 渠道的分组有值，其余为空。
+             * @description 已完成、失败与未采集的检测里，由备用渠道补采的任务数。
+             */
+            backupTasks: number | string;
+            /** @description 渠道：api（国外平台、公开榜单与历史官方接口）、app、web（网页端，含旧桌面网页采集与网页节点测试运行）。 */
+            channel: components["schemas"]["AdminMonitoringChannel"];
+            /**
+             * Format: int64
+             * @description 桌面网页采集器终态失败的采集任务数（不含网页节点任务）；只有 web 渠道有值，其余为空。
              */
             collectorFailedTasks: null | number | string;
             /**
@@ -29120,10 +29085,6 @@ export interface components {
              * @description 已完成的检测数。
              */
             completed: number | string;
-            /** @description 模型引擎代码。 */
-            engine: string;
-            /** @description 模型显示名；模型目录里没有的引擎原样返回引擎代码。 */
-            engineName: string;
             /**
              * Format: int64
              * @description 采集失败的检测数。
@@ -29134,13 +29095,18 @@ export interface components {
              * @description 未采集的检测数。
              */
             notCollected: number | string;
-            /** @description Provider；检测上没有 Provider 时为 unknown。 */
-            provider: string;
             /**
              * Format: double
-             * @description 该组成功率，0–1；分母为 0 时为空。
+             * @description 该渠道的成功率，0–1；分母为 0 时为空。
              */
             successRate: null | number | string;
+        };
+        /** @description 窗口部分的一个平台。 */
+        AdminMonitoringWindowPlatform: {
+            /** @description 各渠道的计数，按 api、app、web 的顺序。 */
+            channels: components["schemas"]["AdminMonitoringWindowChannel"][];
+            /** @description 平台代码（模型引擎代码）。 */
+            platformKey: string;
         };
         /** @description 窗口部分：一段时间内的已完成、失败、未采集与失败原因。口径与品牌目录的「今日检测数」相同，不套用模型显示开关和渠道开关。 */
         AdminMonitoringWindowSummary: {
@@ -29171,13 +29137,13 @@ export interface components {
              * @description 窗口起点（UTC，含）。
              */
             from: string;
-            /** @description 按 Provider 与模型的分组，只列出计数不全为 0 的组。 */
-            groups: components["schemas"]["AdminMonitoringWindowGroup"][];
             /**
              * Format: int64
              * @description 未采集的检测数（同上）。
              */
             notCollected: number | string;
+            /** @description 按平台、再按渠道的分组，只列出计数不全为 0 的渠道；按模型目录顺序。 */
+            platforms: components["schemas"]["AdminMonitoringWindowPlatform"][];
             /**
              * Format: double
              * @description 成功率 = 已完成 ÷（已完成 + 失败 + 未采集），0–1；分母为 0 时为空。
@@ -29205,7 +29171,7 @@ export interface components {
             createdAt: string;
             /**
              * Format: int32
-             * @description 启用的监控目标数（配置值，不扣除被全局开关隐藏或因 App 渠道未开放而不生效的目标）。
+             * @description 启用的监控平台数（配置值，每个平台只计一次，不扣除暂不可用的平台）。
              */
             enabledTargets: number | string;
             /** @description 最近 24 小时内是否有检测失败（failed）或未采集（cancelled）；之后补采成功不会让它变回否。 */
@@ -29324,7 +29290,7 @@ export interface components {
             createdAt: string;
             /**
              * Format: int32
-             * @description 启用的监控目标数（配置值，不扣除被全局开关隐藏或因 App 渠道未开放而不生效的目标）。
+             * @description 启用的监控平台数（配置值，每个平台只计一次，不扣除暂不可用的平台）。
              */
             enabledTargets: number | string;
             /** @description 主域名；未填写时为空。 */
@@ -30056,11 +30022,12 @@ export interface components {
             checkId: string;
             engine: string;
             mentionedSubjects: string[];
+            /** @description 平台标识，与 Engine 同值。 */
+            platformKey: string;
             /** Format: uuid */
             promptId: string;
             /** Format: uuid */
             promptVersionId: null | string;
-            provider: string;
             /** Format: uuid */
             runId: string;
             /** Format: int32 */
@@ -30072,81 +30039,12 @@ export interface components {
             /** Format: uuid */
             targetId: null | string;
         };
-        /** @description 已规范化并冻结到快照的所有筛选条件。 */
-        AnalyticsFilter: {
-            /** @description 聚合模式：observed 或 latest_observation。 */
-            aggregationMode: string;
-            /** @description 品牌词分类筛选。 */
-            brandedStatus: null | string;
-            /** @description 采集模式。 */
-            captureModes: string[];
-            /** @description 全渠道报表口径。all、app、api 或 web；旧快照未设置。 */
-            collectionScope?: null | string;
-            /** @description 新采集渠道统计契约的版本；旧快照省略。 */
-            collectionScopeVersion?: null | string;
-            /** @description 国家筛选。 */
-            countries: string[];
-            /** @description 设备筛选。省略时合并全部，android 只统计 Cloro 安卓，desktop 统计同口径其余回答。 */
-            devices?: null | string[];
-            /** @description 模型（引擎）筛选；为空表示不限。 */
-            engines: string[];
-            /** @description 证据类别。 */
-            evidenceClasses: string[];
-            /**
-             * @description 签发快照时已在全系统关闭的采集渠道代码（api、app、cloro_android、web，按序数排序），由服务端冻结、请求不能指定：所有指标类查询
-             *                 不计这些渠道的回答。api 对应国内官方接口，app 对应国内原生 App，cloro_android 对应 Cloro 安卓移动网页，web 对应国内网页端（web_collector）。回答记录仍可查看历史回答。
-             *                 没有关闭的渠道时为空且不出现在 JSON 中，快照形状与之前逐字节一致。
-             */
-            excludedChannels?: null | string[];
-            /**
-             * @description 签发快照时已在全系统停用的模型（引擎代码，按序数排序），由服务端冻结、请求不能指定：所有指标类查询
-             *                 （概览、可见性、声量、提问表现、搜索词、引用与引用域名、口碑、团队概览、MCP 等）不计这些模型的回答；回答记录列表与回答详情不受影响。
-             *                 没有停用的模型时为空且不出现在 JSON 中，快照形状与之前逐字节一致。
-             */
-            excludedEngines?: null | string[];
-            /**
-             * Format: date-time
-             * @description 时间窗口起点（含，UTC）。
-             */
-            from: string;
-            /** @description 语言筛选。 */
-            locales: string[];
-            /** @description 模型版本筛选。 */
-            modelVersions: string[];
-            /** @description 是否只看缺少模型版本的回答。 */
-            modelVersionUnavailable: null | boolean;
-            /** @description 提问筛选。 */
-            promptIds: string[];
-            /** @description 提问版本筛选。 */
-            promptVersionIds: string[];
-            /** @description 来源 Provider。 */
-            providers: string[];
-            /** @description 采集状态筛选。 */
-            statuses: string[];
-            /** @description 主体筛选。 */
-            subjectIds: string[];
-            /** @description 标签匹配模式：any 或 all。 */
-            tagMode: string;
-            /** @description 标签筛选。 */
-            tags: string[];
-            /** @description 按日聚合使用的 IANA 时区。 */
-            timeZone: string;
-            /**
-             * Format: date-time
-             * @description 时间窗口终点（不含，UTC）。
-             */
-            to: string;
-        };
         /** @description 每个分析响应共享的版本、筛选、时效和质量水位。 */
         AnalyticsMeta: {
             /** Format: int32 */
             analysisVersion: number | string;
             /** Format: int64 */
             analysisWatermark: number | string;
-            /** @description 本窗口按实际渠道拆分的成功非空回答数，含 app、api、web 及历史渠道未知的 unknown。旧口径省略。 */
-            answerCountsByChannel?: null | {
-                [key: string]: number | string;
-            };
             /** Format: int64 */
             arrivalWatermark: number | string;
             /** Format: date-time */
@@ -30158,7 +30056,8 @@ export interface components {
             expiresAt: string;
             /** Format: int64 */
             failedAnalysisChecks: number | string;
-            filters: components["schemas"]["AnalyticsFilter"];
+            /** @description 快照冻结的筛选条件。 */
+            filters: components["schemas"]["PublicAnalyticsFilter"];
             /** Format: date-time */
             lastCapturedAt: null | string;
             metricVersion: string;
@@ -30225,7 +30124,7 @@ export interface components {
             nextCursor: null | string;
         };
         /**
-         * @description 回答模式：模型以快速回答还是深度思考方式作答。每个 Provider 支持的模式由 Jogeoai.Domain.AnswerProviderDefinition.SupportedAnswerModes 声明。
+         * @description 回答模式：模型以快速回答还是深度思考方式作答。国内平台只有快速回答；深度思考只见于历史回答。
          * @enum {string}
          */
         AnswerMode: "fast" | "deep";
@@ -30272,24 +30171,6 @@ export interface components {
              */
             updatedAt: null | string;
         };
-        /** @description 预估中 API 渠道的部分（每日监控）。 */
-        ApiChannelEstimate: {
-            /**
-             * Format: int32
-             * @description 已启用的 API 单元格数。
-             */
-            targets: number | string;
-            /**
-             * Format: double
-             * @description API 渠道每周检测次数（与没有 App、网页端单元格时顶层的 weeklyChecks 相同）。
-             */
-            weeklyChecks: number | string;
-            /**
-             * Format: double
-             * @description API 渠道每周积分。
-             */
-            weeklyCredits: number | string;
-        };
         /** @description 用授权码激活当前安装并换取终端凭证。 */
         AppActivationRequest: {
             /** @description 管理员生成的短期授权码。 */
@@ -30320,21 +30201,24 @@ export interface components {
             token: string;
         };
         /**
-         * @description App 渠道当前的告警信息（results.md 8.4 的六项，加上连续发题前失败的绑定和待批准的绑定）。运营接口的告警视图与每日汇报读同一个查询。
+         * @description 国内平台两个采集渠道（App 与网页端）当前的告警信息（results.md 8.4 的六项，加上连续发题前失败的绑定、待批准的绑定、掉线的模拟器与引用合格率过低的平台），
+         *     按平台的各项都分渠道成行。运营接口的告警视图与每日汇报读同一个查询。
          *     只含节点、设备、平台、账号代号和计数：不含提问原文、租户名称、品牌名称或任何账号凭证。
          */
         AppAlertsView: {
-            /** @description 过去 24 小时的领取、成功、失败次数，每个已知平台一行。 */
+            /** @description 过去 24 小时的领取、成功、失败次数，每个已知平台的每个渠道一行（先 App 后网页端）。 */
             activityLast24Hours: components["schemas"]["AppPlatformActivity"][];
             /**
              * Format: date-time
              * @description 数据截止时刻（数据库的 UTC 时间）；失联时长、停止时长和“过去 24 小时”都按它计算。
              */
             asOf: string;
-            /** @description 各平台本周的容量占用，每个已知平台一行。 */
+            /** @description 各平台本周的容量占用，每个已知平台的每个渠道一行（先 App 后网页端）。 */
             capacity: components["schemas"]["AppCapacityUsage"][];
-            /** @description 是否有告警：有失联节点、停止的绑定、暂停或不可用的平台、过去 24 小时有未采集的任务、有平台预计排不到、有绑定连续在发题前失败，或者有待批准的绑定。 */
+            /** @description 是否有告警：有失联节点、停止的绑定、暂停或不可用的平台、过去 24 小时有未采集的任务、有平台预计排不到、有绑定连续在发题前失败、有待批准的绑定、有掉线的模拟器，或者有引用合格率过低的平台。 */
             hasAlerts: boolean;
+            /** @description 近 7 天引用合格率过低的平台与渠道；没有时为空数组（这一项加入之前存档的汇报、未执行迁移 093 时也是空数组）。只提示，不自动切换渠道。 */
+            lowCitationRates?: components["schemas"]["AppLowCitationAlert"][];
             /** @description 过去 24 小时内未采集的任务数，按平台和原因分列。 */
             notCollectedLast24Hours: components["schemas"]["AppNotCollectedCount"][];
             /** @description 持续掉线超过 15 分钟的模拟器；失联终端下的设备不重复列出，旧汇报读作空数组。 */
@@ -30356,52 +30240,6 @@ export interface components {
             /** @description 停止的绑定及原因、停止了多久，按平台、节点、设备排序。不含待批准的绑定（它们单独列在 pendingApprovalBindings 里）。 */
             stoppedBindings: components["schemas"]["AppStoppedBindingAlert"][];
         };
-        /** @description App 回答的采集环境与引用读取情况，取自回答元数据的 app 块。不含账号代号、采集节点和绑定标识。 */
-        AppAnswerView: {
-            /** @description 设备的 Android 版本。 */
-            androidVersion: null | string;
-            /** @description App 包名。 */
-            appPackage: null | string;
-            /** @description 采集时的 App 版本。 */
-            appVersion: null | string;
-            /** @description 引用读取失败的原因词；只在读取状态为 unreadable 时出现。 */
-            citationsIssue: null | string;
-            /**
-             * @description 采集节点仅取得或提交部分来源时为 true。
-             * @default false
-             */
-            citationsPartial?: boolean;
-            /** @description 引用来源的读取状态。 */
-            citationsStatus: components["schemas"]["AppCitationsStatus"];
-            /**
-             * Format: int32
-             * @description 界面上展示的引用来源总数（含没有 URL 的），以采集节点成功上报的条目为准。
-             */
-            citationsTotal: number | string;
-            /**
-             * Format: int32
-             * @description 其中带可用 URL、已进入引用表的条数，始终完整。
-             */
-            citationsWithUrl: number | string;
-            /** @description 界面上可见的深度思考状态；采集器只读取，不操作。 */
-            deepThinking: components["schemas"]["AppVisibleState"];
-            /** @description 采集设备的标识（模拟器名称），取自任务租约对应的绑定。 */
-            deviceId: null | string;
-            /**
-             * Format: int32
-             * @description 生成该任务时使用的提问检查规则版本。
-             */
-            promptRuleVersion: number | string;
-            /** @description 长截图存证的 SHA-256（采集端在结果里声明），文件与状态见回答详情的 screenshot；没有截图时为空。 */
-            screenshotSha256: null | string;
-            /**
-             * @description 没有 URL 的引用来源是否被截断：回答元数据有 16 KB 的上限，放不下时只保留前面若干条，此时为 true，
-             *     详情里的 sourcesWithoutUrl 少于 citationsTotal − citationsWithUrl。
-             */
-            sourcesWithoutUrlTruncated: boolean;
-            /** @description 界面上可见的联网搜索状态；采集器只读取，不操作。 */
-            webSearch: components["schemas"]["AppVisibleState"];
-        };
         /** @description 运营视图里的一条 App 绑定（设备 × App × 账号）。账号只以代号出现，不含任何凭证或可识别的账号信息。 */
         AppBindingAdminView: {
             /** @description 账号代号。 */
@@ -30422,7 +30260,7 @@ export interface components {
             approvedAt?: null | string;
             /**
              * @description 绑定渠道：app（手机 App 账号）或 web（网页节点的浏览器账号，迁移 090）；090 之前恒为 app。
-             *     列表两种都列；App 的容量、候选、熔断与告警只统计 app。
+             *     列表两种都列；候选与验证熔断只看 app，容量与告警按渠道分列。
              */
             channel?: string;
             /**
@@ -30692,105 +30530,43 @@ export interface components {
              */
             retryAfterSeconds: null | number | string;
         };
-        /** @description 一个 App 平台本周的容量占用。 */
+        /** @description 一个平台在一个渠道上本周的容量占用。 */
         AppCapacityUsage: {
             /** @description 平台的周容量视图（design 6.5，与运营接口的容量视图相同）。 */
             capacity: components["schemas"]["AppPlatformCapacity"];
+            /** @description 渠道：app 或 web；加入网页端之前存档的汇报读作 app。 */
+            channel?: string;
             /**
              * Format: int32
              * @description 周需求占周容量的百分比（四舍五入为整数）；周容量为 0 时为空。
              */
             demandPercent: null | number | string;
         };
-        /** @description 预估中 App 渠道的部分（按各单元格的采集频率，以每周为单位，按次计费）。 */
-        AppChannelEstimate: {
-            /** @description 不进入 App 渠道的启用提问（只数平台范围包含至少一个草稿 App 单元格的提问），按原因码汇总，按原因码排序；没有时为空列表。 */
-            excludedPrompts: components["schemas"]["AppReasonCount"][];
-            /**
-             * Format: date-time
-             * @description 预计首次结果时间（UTC）：草稿 App 单元格里预计排得到检测的那些，按各自频率下一个到期的 App 时隙
-             *                 （计划时区的每日监控时刻，默认 12:01，可在后台系统设置修改）中最早的一个；
-             *                 新启用的 App 目标在保存后立即开始第一个周期（即时时隙），此时为当前时刻。没有预计排得到的检测时为空。
-             */
-            firstResultAt: null | string;
-            /** @description 草稿中每个已启用 App 单元格所在平台的容量，按目录顺序排列。 */
-            platforms: components["schemas"]["AppPlatformEstimate"][];
+        /** @description 结果不合格时返回给采集端的来源计数。 */
+        AppCitationCounts: {
             /**
              * Format: int32
-             * @description 草稿中已启用的 App 单元格数。
+             * @description 平台展示的来源总数；来源没有读到、也没有上报总数时为空。
              */
-            targets: number | string;
+            displayed: null | number | string;
             /**
-             * Format: double
-             * @description App 渠道每周检测次数：通过检查的提问数 × 单元格频率的每周次数（按配置的全部需求计算，不受平台容量限制）。
-             *                 容量不足时排不到的部分见 Platforms 的 ExpectedUncollected。
+             * Format: int32
+             * @description 要求的最低百分比。
              */
-            weeklyChecks: number | string;
+            minUsablePercent: number | string;
             /**
-             * Format: double
-             * @description App 渠道每周积分：每个单元格的每周检测次数 × 该单元格的单价（快速回答 10，开启深度思考 15）。App 按实际采到的检测扣费，排不到或未采到的检测释放预占，实际扣费可能低于此值。
+             * Format: int32
+             * @description 能拿到可用网址的来源数。
              */
-            weeklyCredits: number | string;
+            usable: number | string;
         };
-        /**
-         * @description App 回答的引用来源读取状态。
-         * @enum {string}
-         */
-        AppCitationsStatus: "read" | "absent" | "unreadable" | "not_declared";
-        /** @description 一个 App 周期的采集统计（GET /sites/{siteId}/app-collection/status）。 */
-        AppCollectionCycleStatus: {
+        /** @description 领取响应里的引用要求；任务按旧规则处理时没有这个字段的值。 */
+        AppCitationRule: {
             /**
              * Format: int32
-             * @description 已采集数：成功的检测数。
+             * @description 可用来源占平台展示来源的最低百分比（整数）。
              */
-            collected: number | string;
-            /**
-             * Format: date-time
-             * @description 周期截止（UTC）：该目标按其采集频率的下一个到期时隙，即下一个周期的开始（1天1次、3天1次、1周1次 分别为 1、3、7 天后）；到点仍未成功的检测记为未采集。
-             */
-            endsAt: string;
-            /**
-             * @description 该周期里平台范围包含这个目标、但没有进入 App 渠道的提问，按原因码汇总，按原因码排序。已展开周期 Run 时取自展开时的记录，
-             *                 否则按当前的提问现算；没有时为空列表。
-             */
-            excludedPrompts: components["schemas"]["AppReasonCount"][];
-            /**
-             * Format: int32
-             * @description 进行中数：等待领取或采集中的检测数。
-             */
-            inProgress: number | string;
-            /**
-             * Format: int32
-             * @description 未采集数：截止或重试用尽后记为未采集（cancelled）的检测数。
-             */
-            notCollected: number | string;
-            /** @description 未采集的原因分布（AppNotCollectedCodes），按原因码排序；没有时为空列表。 */
-            notCollectedByReason: components["schemas"]["AppReasonCount"][];
-            /**
-             * Format: int32
-             * @description 计划数：该周期为这个目标生成的检测数。
-             */
-            planned: number | string;
-            /** @description 该周期是否已为这个目标展开了周期 Run。为 false 时下面的检测数都是 0，被排除的提问是按当前的提问在读取时现算的。 */
-            runCreated: boolean;
-            /**
-             * @description 该周期的时隙被跳过时的原因码（例如 APP_CHANNEL_NOT_OPEN、SCHEDULE_DISABLED、MONITORING_SELECTION_EMPTY、
-             *                 APP_PLATFORM_UNAVAILABLE，团队冻结期间为 TENANT_FROZEN）；时隙未跳过或尚未生成时为空。
-             */
-            skipCode: null | string;
-            /**
-             * Format: date-time
-             * @description 周期开始（UTC）：该目标按其采集频率到期的 App 时隙（计划时区的每日监控时刻，默认 12:01，可在后台系统设置修改）；
-             *                 由即时采集开始的周期为即时采集的时刻。
-             */
-            startsAt: string;
-        };
-        /** @description 品牌的 App 渠道采集状态。团队未开放 App 渠道、或迁移 049 未部署时，IReadOnlyList&lt;AppTargetCollectionStatus&gt; AppCollectionStatusView.Targets 为空列表。 */
-        AppCollectionStatusView: {
-            /** @description 品牌的 App 采集计划是否存在且启用（只启用 App 目标的品牌，监控已开启即为 true）。 */
-            planActive: boolean;
-            /** @description 每个已启用的 App 目标，按目录顺序排列。 */
-            targets: components["schemas"]["AppTargetCollectionStatus"][];
+            minUsablePercent: number | string;
         };
         /**
          * @description 每日告警汇报的发送状态。
@@ -31079,12 +30855,22 @@ export interface components {
         AppFailureRequest: {
             /** @description 发生失败的绑定，必须属于该节点。 */
             bindingId: null | string;
-            /** @description 失败码：login_required、challenge_required、rate_limited、emulator_rejected、contract_changed、contract_unverified、version_mismatch、device_offline、app_crashed、collection_timeout、answer_mode_unconfirmed（没能切到或确认任务要求的回答模式，只能与 pre_send 同时出现）、citation_incomplete 与 recording_failed（能力 failure-detail-v1，处置同 collection_timeout）。 */
+            /**
+             * Format: int32
+             * @description 可选，0–10000：引用不合格时平台展示的来源总数（去重后）；只对带 citationRule 的任务的 citation_incomplete 记录。
+             */
+            citationsDisplayed?: null | number | string;
+            /**
+             * Format: int32
+             * @description 可选，0–10000：引用不合格时能拿到可用网址的来源数（去重后）；同上。
+             */
+            citationsUsable?: null | number | string;
+            /** @description 失败码：login_required、challenge_required、rate_limited、emulator_rejected、contract_changed、contract_unverified、version_mismatch、device_offline、app_crashed、collection_timeout、answer_mode_unconfirmed（没能切到或确认任务要求的回答模式，只能与 pre_send 同时出现）、citation_incomplete 与 recording_failed（能力 failure-detail-v1，处置同 collection_timeout；带 citationRule 的任务上报 citation_incomplete 时任务直接终态）。 */
             failureCode: null | string;
             /**
              * @description 可选的失败细因（能力 failure-detail-v1）：required_view_missing、selector_ambiguous、answer_container_missing、conversation_not_empty、
              *     composer_readback_differs、clipboard_unchanged、citation_list_unreadable、citation_list_partial、citation_limit、citation_url_unusable、
-             *     citation_url_missing、completion_deadline、platform_declined、other；未知值返回 400 INVALID_FAILURE；未执行迁移 079 时忽略。
+             *     citation_url_missing、no_citations、completion_deadline、platform_declined、other；未知值返回 400 INVALID_FAILURE；未执行迁移 079 时忽略。
              */
             failureDetail?: null | string;
             /** @description 节点标识；省略或为 null 时取自令牌，填写时必须与令牌一致。 */
@@ -31169,6 +30955,33 @@ export interface components {
              */
             retryAfterSeconds: null | number | string;
             task: null | components["schemas"]["AppTaskResponse"];
+        };
+        /** @description 引用合格率过低的一个「平台 + 渠道」（Trellis 12-23-domestic-channel-unify，PRD 6）：近 7 天合格率低于 50%，且至少有 10 次引用判定。只提示，不自动切换渠道。 */
+        AppLowCitationAlert: {
+            /**
+             * Format: int64
+             * @description 可用来源不足 80% 的尝试数。
+             */
+            belowMinimum: number | string;
+            /** @description 渠道：app 或 web。 */
+            channel: string;
+            /**
+             * Format: double
+             * @description 引用合格率，0–1。
+             */
+            citationRate: number | string;
+            /**
+             * Format: int64
+             * @description 有引用判定的尝试数。
+             */
+            judged: number | string;
+            /**
+             * Format: int64
+             * @description 没有引用来源的尝试数。
+             */
+            noCitations: number | string;
+            /** @description 平台代码。 */
+            platformCode: string;
         };
         /** @description 运营对节点的一次启停操作的结果。 */
         AppNodeChange: {
@@ -31298,8 +31111,10 @@ export interface components {
              */
             updatedAt: string;
         };
-        /** @description 过去 24 小时内被判定为未采集的 App 任务数（一个平台、一个原因一行）。 */
+        /** @description 过去 24 小时内被判定为未采集的监控任务数（一个平台、一个渠道、一个原因一行）；渠道是任务最终使用的渠道。 */
         AppNotCollectedCount: {
+            /** @description 渠道：app 或 web；加入网页端之前存档的汇报读作 app。 */
+            channel?: string;
             /**
              * Format: int64
              * @description 任务数。
@@ -31345,7 +31160,7 @@ export interface components {
             offlineSeconds: number | string;
         };
         /**
-         * @description 待批准的 App 绑定：采集节点新登记、还没有被运营批准过。批准之前它不能领取任务，它的失败上报不写事件、不计入平台熔断。
+         * @description 待批准的绑定（App 账号或网页端账号）：采集节点新登记、还没有被运营批准过。批准之前它不能领取任务，它的失败上报不写事件、不计入平台熔断。
          *     核对这台设备和账号确实是自己加的之后，调用恢复接口（POST bindings/{bindingId}/resume）批准；不认识的绑定可能意味着节点令牌泄露。
          *     只含节点、设备、平台和账号代号。
          */
@@ -31357,6 +31172,8 @@ export interface components {
              * @description 绑定标识。
              */
             bindingId: string;
+            /** @description 渠道：app 或 web；加入网页端之前存档的汇报读作 app。 */
+            channel?: string;
             /** @description 设备标识（AVD 名称）。 */
             deviceId: string;
             /** @description 所属节点。 */
@@ -31384,8 +31201,10 @@ export interface components {
             /** @description 授权用途。 */
             purpose: components["schemas"]["AppEnrollmentPurpose"];
         };
-        /** @description 一个 App 平台过去 24 小时的领取、成功与失败次数。 */
+        /** @description 一个平台在一个渠道上过去 24 小时的领取、成功与失败次数。 */
         AppPlatformActivity: {
+            /** @description 渠道：app 或 web；加入网页端之前存档的汇报读作 app。 */
+            channel?: string;
             /**
              * Format: int64
              * @description 采集器带着任务上报的分类失败次数（不带任务的 probe 失败不写领取记录，不计在这里）。
@@ -31393,7 +31212,7 @@ export interface components {
             failures: number | string;
             /**
              * Format: int64
-             * @description 租约过期、既没有结果也没有失败上报、在之后被记一次失败的次数。
+             * @description 租约过期、既没有结果也没有失败上报的次数；App 在任务重新领取时才记下，网页端在租约到期时即计入。
              */
             leaseExpirations: number | string;
             /**
@@ -31409,8 +31228,10 @@ export interface components {
              */
             successes: number | string;
         };
-        /** @description 被暂停或 App 入口被判定为不可用的平台。入口种子即为停用、原因是 APP_CONTENT_UNREADABLE 的平台（文心一言）不在这里。 */
+        /** @description 一个渠道上被暂停或入口不可用的平台，每个「平台 + 渠道」一行。入口种子即为停用、原因是 APP_CONTENT_UNREADABLE 的平台（文心一言）不在这里。 */
         AppPlatformAlert: {
+            /** @description 渠道；加入网页端之前存档的汇报读作 app。 */
+            channel: components["schemas"]["PlatformRouteChannel"];
             /** @description 平台是否被暂停。 */
             paused: boolean;
             /**
@@ -31422,7 +31243,7 @@ export interface components {
             pauseReason: null | string;
             /** @description 平台代码。 */
             platformCode: string;
-            /** @description 平台的 App 入口是否不可用。 */
+            /** @description 平台在该渠道上的入口是否不可用。 */
             unavailable: boolean;
             /** @description 入口不可用的原因码；可用时为空。 */
             unavailableReason: null | string;
@@ -31481,11 +31302,19 @@ export interface components {
              */
             weeklyDemand: number | string;
         };
-        /** @description 一个 App 平台的容量与队列（运营视图）。 */
+        /** @description 一个平台的一个渠道的容量与队列（运营视图）。 */
         AppPlatformCapacityQueueView: {
-            /** @description 平台的周容量视图（design 6.5）。 */
+            /** @description 该渠道的周容量视图（design 6.5）；周需求只含此刻由该渠道采集的部分。 */
             capacity: components["schemas"]["AppPlatformCapacity"];
-            /** @description 平台当前的任务队列。 */
+            /** @description 渠道：app 或 web。 */
+            channel: components["schemas"]["PlatformRouteChannel"];
+            /** @description 该平台在这个渠道上是否已暂停。 */
+            paused: boolean;
+            /** @description 暂停原因：operator_paused 或 verification_breaker；未暂停时为空。 */
+            pauseReason: null | string;
+            /** @description 平台代码。 */
+            platformKey: string;
+            /** @description 该渠道当前的任务队列。 */
             queue: components["schemas"]["AppPlatformQueueView"];
         };
         /** @description 运营对平台的一次操作的结果。 */
@@ -31494,27 +31323,6 @@ export interface components {
             changed: boolean;
             /** @description 操作之后的平台。 */
             platform: components["schemas"]["AppPlatformStateView"];
-        };
-        /** @description 预估中一个 App 平台的容量（design 6.5）。是估算，不阻止保存。 */
-        AppPlatformEstimate: {
-            /** @description 平台代码（App 目标的引擎）。 */
-            engine: string;
-            /**
-             * Format: int64
-             * @description 该平台预计排不到的检测数：max(0, 周需求 − 周容量)。
-             */
-            expectedUncollected: number | string;
-            /**
-             * Format: int64
-             * @description 该平台的周容量（全部开放团队共用）；平台的 App 入口不可用时为 0。
-             */
-            weeklyCapacity: number | string;
-            /**
-             * Format: int64
-             * @description 该平台的周需求：全部开放团队里启用了该平台 App 目标的品牌的“通过检查的启用提问数 × 该目标频率的每周次数”之和
-             *                 （每周次数不是整数时向上取整），本品牌按草稿计算。
-             */
-            weeklyDemand: number | string;
         };
         /** @description 设置平台限速的请求；两个值整体替换。 */
         AppPlatformLimitsRequest: {
@@ -31529,22 +31337,22 @@ export interface components {
              */
             minIntervalSeconds: null | number | string;
         };
-        /** @description 一个 App 平台的任务队列。 */
+        /** @description 一个平台在一个渠道上的任务队列。 */
         AppPlatformQueueView: {
             /**
              * Format: int64
-             * @description 进行中：持有未过期租约的 App 任务数。
+             * @description 进行中：持有未过期租约的任务数。
              */
             inProgress: number | string;
             /** @description 平台代码。 */
             platformCode: string;
             /**
              * Format: int64
-             * @description 待领取：未过截止时点、尚未成功或终态、当前没有有效租约的 App 任务数（含退避中的任务和所属租户已关闭的任务）。
+             * @description 待领取：未过截止时点、尚未成功或终态、当前没有有效租约的任务数（含退避中的任务和所属租户已关闭的任务；网页端不含租约已过期的任务，它们不会再派发）。
              */
             waiting: number | string;
         };
-        /** @description 运营视图里的一个 App 平台的闸门与入口状态。 */
+        /** @description 运营视图里的一个平台在一个渠道上的闸门与入口状态。 */
         AppPlatformStateView: {
             /**
              * Format: int32
@@ -31557,6 +31365,8 @@ export interface components {
              *     目录提供「开启深度思考」；false（默认）时不下发模式。未执行迁移 075 时为 false。
              */
             answerModeControl?: boolean;
+            /** @description 渠道：app 或 web；两个渠道分别暂停。 */
+            channel: components["schemas"]["PlatformRouteChannel"];
             /**
              * Format: int32
              * @description 兼容字段，固定 null，无平台配额。
@@ -31593,7 +31403,7 @@ export interface components {
             unavailableReason: null | string;
         };
         /**
-         * @description 最近连续在发题前失败的 App 绑定：过去 24 小时里它最近 int AppDailyReportRules.PreSendFailureStreak 次已有结论的尝试都在发题前失败
+         * @description 最近连续在发题前失败的绑定（App 账号或网页端账号）：过去 24 小时里它最近 int AppDailyReportRules.PreSendFailureStreak 次已有结论的尝试都在发题前失败
          *     （例如 App 界面改版后认不出发送界面）。没有自动熔断：这一项只是提示，不会停用绑定、暂停平台或改变任何状态；
          *     这些任务已经逐条转给其他设备。只含节点、设备、平台、账号代号和失败码。
          */
@@ -31605,6 +31415,8 @@ export interface components {
              * @description 绑定标识。
              */
             bindingId: string;
+            /** @description 渠道：app 或 web；加入网页端之前存档的汇报读作 app。 */
+            channel?: string;
             /** @description 设备标识（AVD 名称）。 */
             deviceId: string;
             /**
@@ -31619,17 +31431,7 @@ export interface components {
             /** @description 平台代码。 */
             platformCode: string;
         };
-        /** @description 一条提问当前能否进入 App 渠道（提问列表与详情的 appEligibility）。 */
-        AppPromptEligibility: {
-            /** @description 是否会生成 App 任务：通过自动检查，且没有被运营人员排除。 */
-            eligible: boolean;
-            /**
-             * @description 不进入 App 渠道的原因码：AppPromptRules 的 Reason 常量之一，或被运营人员排除时的
-             *                 string AppPromptRules.ReasonExcludedByOperator；可以进入时为空。
-             */
-            reasonCode?: null | string;
-        };
-        /** @description 运营代表租户把一条提问排除出 App 渠道的请求。 */
+        /** @description 运营代表租户排除一条提问的国内平台采集的请求。 */
         AppPromptExclusionRequest: {
             /**
              * Format: uuid
@@ -31649,7 +31451,7 @@ export interface components {
              */
             tenantId: string;
         };
-        /** @description 撤销一条提问的 App 渠道排除的请求。 */
+        /** @description 撤销一条提问的国内平台排除的请求。 */
         AppPromptExclusionRevokeRequest: {
             /**
              * Format: uuid
@@ -31667,7 +31469,7 @@ export interface components {
              */
             tenantId: string;
         };
-        /** @description 运营人员把一条提问排除出 App 渠道的记录（prompt_app_exclusions）；只追加和撤销，不删除，本身就是审计记录。 */
+        /** @description 运营人员把一条提问排除出国内平台采集的记录（prompt_app_exclusions）；只追加和撤销，不删除，本身就是审计记录。 */
         AppPromptExclusionView: {
             /**
              * Format: date-time
@@ -31706,19 +31508,6 @@ export interface components {
              * @description 品牌工作区标识。
              */
             siteId: string;
-        };
-        /** @description 按原因码汇总的计数。 */
-        AppReasonCount: {
-            /**
-             * Format: int32
-             * @description 数量。
-             */
-            count: number | string;
-            /**
-             * @description 原因码：提问未进入 App 渠道时是 AppPromptRules 的原因码（含被运营人员排除的 EXCLUDED_BY_OPERATOR，
-             *                 以及周期 Run 展开时提问已停用或归档的 PROMPT_UNAVAILABLE）；未采集时是 AppNotCollectedCodes 之一。
-             */
-            reasonCode: string;
         };
         /** @description 为已有终端重新生成授权码。 */
         AppReauthorizeRequest: {
@@ -31770,8 +31559,18 @@ export interface components {
             app?: null | components["schemas"]["AppResultAppRequest"];
             /** @description 引用来源，最多 100 条；citationsStatus 为 read 时非空，否则为空数组。没有 URL 的来源照常提交。 */
             citations: null | components["schemas"]["AppResultCitationRequest"][];
+            /**
+             * Format: int32
+             * @description 可选，0–10000：平台展示的来源总数（去重后，不含搜索结果）。省略时以提交的来源条数为总数。
+             */
+            citationsDisplayed?: null | number | string;
             /** @description 读取失败的原因词；只在 citationsStatus 为 unreadable 时出现，其余为 null。 */
             citationsIssue?: null | string;
+            /**
+             * Format: int32
+             * @description 可选，0–10000：因 citations 的条数或大小上限没有提交的可用来源数；没有达到上限时不采信。
+             */
+            citationsOmitted?: null | number | string;
             /**
              * @description 采集端已知仅上报部分来源时为 true；旧端默认 false。
              * @default false
@@ -31814,8 +31613,11 @@ export interface components {
         };
         /** @description App 采集结果的处理结果。 */
         AppResultResponse: {
-            /** @description accepted（首次接受并入库）、duplicate（相同幂等键与内容已处理过）或 stale（租约已不是当前租约，只保留审计记录）。 */
+            citations?: null | components["schemas"]["AppCitationCounts"];
+            /** @description accepted（首次接受并入库）、duplicate（相同幂等键与内容已处理过）或 stale（只保留审计记录：租约已不是当前租约，或引用不合格，后者带 reason）。 */
             disposition: components["schemas"]["CollectorResultDisposition"];
+            /** @description 没有入库的原因：citation_unqualified（没有引用来源，或可用来源不足要求的比例）；其他情况不出现。 */
+            reason?: null | string;
             /**
              * Format: uuid
              * @description 样本（检测）标识；stale 时为 null，duplicate 时只有首次提交被接受过才有值。
@@ -31848,7 +31650,7 @@ export interface components {
             websiteCategory?: null | components["schemas"]["CitationWebsiteCategory"];
         };
         /**
-         * @description App 回答长截图存证的状态（不落库，由回答声明的哈希与存证行推导）。
+         * @description 回答长截图存证的状态（不落库，由回答声明的哈希与存证行推导）。
          * @enum {string}
          */
         AppScreenshotStatus: "none" | "pending" | "stored";
@@ -31886,7 +31688,7 @@ export interface components {
              */
             width: number | string;
         };
-        /** @description 回答详情里的长截图存证。只有 App 回答且已执行迁移 086 时出现。 */
+        /** @description 回答详情里的长截图存证；没有截图存证的回答不返回。 */
         AppScreenshotView: {
             /**
              * Format: int64
@@ -31939,7 +31741,7 @@ export interface components {
             /** @description 处理结果：已登记、重复或过期。 */
             disposition: string;
         };
-        /** @description App 回答里没有可用 URL 的一条引用来源。它参与有来源回答覆盖统计，详情按标题或站点展示。 */
+        /** @description 回答里没有可用 URL 的一条引用来源。它参与有来源回答覆盖统计，详情按标题或站点展示。 */
         AppSourceWithoutUrlView: {
             /** @description 来源所在的列表（例如 cited）；界面只有一个列表时为空。 */
             list: null | string;
@@ -31948,7 +31750,7 @@ export interface components {
             /** @description 来源标题。 */
             title: null | string;
         };
-        /** @description 停止的 App 绑定（已被运营批准过的；待批准的绑定见 AppPendingApprovalBindingAlert）。只含节点、设备、平台和账号代号，不含任何账号凭证。 */
+        /** @description 停止的绑定（App 账号或网页端账号；已被运营批准过的；待批准的绑定见 AppPendingApprovalBindingAlert）。只含节点、设备、平台和账号代号，不含任何账号凭证。 */
         AppStoppedBindingAlert: {
             /** @description 账号代号。 */
             accountLabel: string;
@@ -31957,6 +31759,8 @@ export interface components {
              * @description 绑定标识。
              */
             bindingId: string;
+            /** @description 渠道：app 或 web；加入网页端之前存档的汇报读作 app。 */
+            channel?: string;
             /** @description 设备标识（AVD 名称）。 */
             deviceId: string;
             /** @description 所属节点。 */
@@ -31976,37 +31780,8 @@ export interface components {
             /** @description 停止原因。 */
             stopReason: components["schemas"]["AppBindingStopReason"];
         };
-        /** @description 一个已启用 App 目标的采集状态。 */
-        AppTargetCollectionStatus: {
-            /** @description 平台的 App 入口当前是否可用：available 或 unavailable（不可用时不再展开任务）。 */
-            availability: string;
-            currentCycle: null | components["schemas"]["AppCollectionCycleStatus"];
-            /** @description 平台显示名。 */
-            displayName: string;
-            /** @description 平台代码（App 目标的引擎）。 */
-            engine: string;
-            /**
-             * Format: date-time
-             * @description 预计首次结果时间（UTC）：该目标自启用以来还没有采到回答时，当前周期仍有进行中的检测则为当前周期的开始，
-             *                 否则为下一个周期的开始；已经采到过回答、或品牌的 App 计划不存在或已暂停时为空。
-             */
-            expectedFirstResultAt: null | string;
-            /**
-             * Format: date
-             * @description 周期锚点（第一个周期的起始日，计划时区的本地日期）；周期按目标当前的采集频率从锚点日起排列。
-             */
-            frequencyAnchor: null | string;
-            lastCompletedCycle: null | components["schemas"]["AppCollectionCycleStatus"];
-            /**
-             * Format: uuid
-             * @description 站点目标标识。
-             */
-            targetId: string;
-            /** @description 目标键。 */
-            targetKey: string;
-        };
         /**
-         * @description 一条 App 采集任务的尝试历史（运营按任务标识追溯）：任务当前的状态与最终结果，以及每一次租约的设备、账号代号、发题与失败情况。
+         * @description 一条采集任务（App 或网页端）的尝试历史（运营按任务标识追溯）：任务当前的状态与最终结果，以及每一次租约的设备、账号代号、发题与失败情况。
          *     只读；不含提问原文、回答内容或任何账号凭证。
          */
         AppTaskAttemptsView: {
@@ -32054,6 +31829,8 @@ export interface components {
              * @description 持有这次租约的绑定。
              */
             bindingId: string;
+            /** @description 执行这次尝试的渠道：app 或 web；任务转备用后，之前的尝试仍是原来的渠道。 */
+            channel?: string;
             /** @description 执行这次尝试的设备（AVD 名称）；设备由节点和它共同标识。 */
             deviceId: string;
             /**
@@ -32117,6 +31894,7 @@ export interface components {
              * @description 检测标识。
              */
             checkId: string;
+            citationRule?: null | components["schemas"]["AppCitationRule"];
             /** @description 所属周期的截止时点（ISO 8601 UTC，以 Z 结尾）。 */
             deadlineAt: string;
             /**
@@ -32218,11 +31996,6 @@ export interface components {
          * @enum {string}
          */
         AppTerminalState: "pending_activation" | "online" | "offline" | "disabled" | "revoked";
-        /**
-         * @description App 界面上可见的开关状态（联网搜索、深度思考）；采集器只读取，不操作。
-         * @enum {string}
-         */
-        AppVisibleState: "on" | "off" | "unknown";
         /** @description 文章列表中的引用摘要。 */
         ArticleCitationSummary: {
             /**
@@ -32284,10 +32057,6 @@ export interface components {
         };
         /** @description 自动发现文章的来源摘要。 */
         ArticleDiscoverySummary: {
-            /** @description 该回答保存的采集模式（api、scraped 或 app）；没有保存时为空。 */
-            captureMode?: null | string;
-            /** @description 该回答的采集渠道，由 Provider 推导（全部接口同一规则）：app_collector 为 app，web_collector（网页端）与 domestic_collector（旧桌面网页）为 web，其余为 api。 */
-            channel?: components["schemas"]["CollectionChannel"];
             /**
              * Format: uuid
              * @description 最早引用该链接的回答 Check。
@@ -32298,10 +32067,10 @@ export interface components {
              * @description 自动发现时间（UTC）。
              */
             discoveredAt: string;
-            /** @description 该回答的大模型引擎。 */
+            /** @description 该回答的平台标识，与 PlatformKey 同值。 */
             engine: string;
-            /** @description 该回答的采集 Provider。 */
-            provider: string;
+            /** @description 平台标识。 */
+            platformKey: string;
         };
         /** @description 全品牌引用域名排行分页：分析快照中的域名榜单附带本系统已登记的发文标记。 */
         ArticleDomainRankingPage: {
@@ -32609,8 +32378,8 @@ export interface components {
             strategies: string[];
             /** @description 接口字段。 */
             styles: string[];
-            /** @description 接口字段。 */
-            targets: components["schemas"]["CollectionTargetView"][];
+            /** @description 品牌已启用的目标平台，每个平台一项。 */
+            targets: components["schemas"]["ArticleTargetSummary"][];
         };
         /** @description 文章生成预览请求。 */
         ArticleGenerationPreviewRequest: {
@@ -33158,10 +32927,6 @@ export interface components {
              * @description 接口字段。
              */
             capturedAt: null | string;
-            /** @description 引用该链接的回答保存的采集模式（api、scraped 或 app）。文章监控不按来源筛选，App 回答与其他回答一样计入。 */
-            captureMode?: null | string;
-            /** @description 该回答的采集渠道，由 Provider 推导（全部接口同一规则）：app_collector 为 app，domestic_collector 为 web，其余为 api。 */
-            channel?: components["schemas"]["CollectionChannel"];
             /**
              * Format: uuid
              * @description 接口字段。
@@ -33171,10 +32936,12 @@ export interface components {
             checkPath: string;
             /** @description 接口字段。 */
             country: null | string;
-            /** @description 接口字段。 */
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
             /** @description 接口字段。 */
             locale: null | string;
+            /** @description 平台标识。 */
+            platformKey: string;
             /**
              * Format: int32
              * @description 接口字段。
@@ -33187,8 +32954,6 @@ export interface components {
             promptId: string;
             /** @description 接口字段。 */
             promptSnapshot: string;
-            /** @description 接口字段。 */
-            provider: string;
             /**
              * Format: uuid
              * @description 接口字段。
@@ -33315,10 +33080,6 @@ export interface components {
             snapshotExpiresAt: null | string;
             /** @description 接口字段。 */
             snapshotToken: null | string;
-            /** @description 接口字段。 */
-            sourceGroups: {
-                [key: string]: number | string;
-            };
             /**
              * Format: date-time
              * @description 接口字段。
@@ -34031,21 +33792,17 @@ export interface components {
             /** @description 阶段状态。 */
             status: components["schemas"]["ArticleStudioStageStatus"];
         };
-        /** @description 生成时冻结的目标大模型平台摘要。 */
+        /** @description 文章生成的目标平台：可选项或提交时冻结的平台，每个平台一项。 */
         ArticleTargetSummary: {
-            /** @description 国家代码。 */
-            country: string;
-            /** @description 前端显示名称。 */
+            /** @description 平台名称。 */
             displayName: string;
-            /** @description 大模型引擎代码。 */
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
-            /** @description 语言地区。 */
-            locale: string;
-            /** @description 采集 Provider。 */
-            provider: string;
+            /** @description 平台标识，例如 doubao、chatgpt。 */
+            platformKey: string;
             /**
              * Format: uuid
-             * @description 站点目标标识；目录项为空。
+             * @description 提交预览（targetIds）时使用的目标标识；历史快照没有时为空。
              */
             targetId: null | string;
         };
@@ -35208,6 +34965,11 @@ export interface components {
             /** @description 整体不可用原因；可用时为空。 */
             unavailableReason: null | string;
         };
+        /**
+         * @description 来源总数的依据（collector_app_device_attempts.citation_basis）。
+         * @enum {string}
+         */
+        CitationBasis: "reported" | "submitted" | "submitted_partial" | "collector";
         /** @description 可追溯的网站类别依据。 */
         CitationCategoryBasis: {
             /** @description 中文规则说明，不代表人工认证。 */
@@ -35291,6 +35053,73 @@ export interface components {
              * @description 前一等长窗口的不包含终点。
              */
             previousTo: string;
+        };
+        /** @description 引用判定明细的一行：一次采集尝试。不含回答正文。 */
+        CitationCheckItem: {
+            basis: null | components["schemas"]["CitationBasis"];
+            /** @description 执行这次尝试的渠道；转备用后仍能看到主渠道那次。 */
+            channel: components["schemas"]["PlatformRouteChannel"];
+            /**
+             * Format: uuid
+             * @description 检测标识。
+             */
+            checkId: string;
+            /** @description 检测当前的状态。 */
+            checkStatus: string;
+            /**
+             * Format: int32
+             * @description 平台展示的来源总数；采集端没有上报、也没有读到来源时为空。
+             */
+            citationsDisplayed: null | number | string;
+            /**
+             * Format: int32
+             * @description 能拿到可用网址的来源数；采集端没有上报时为空。
+             */
+            citationsUsable: null | number | string;
+            /**
+             * Format: date-time
+             * @description 领取时间（UTC）。
+             */
+            leasedAt: string;
+            /** @description 平台代码。 */
+            platformKey: string;
+            /**
+             * Format: uuid
+             * @description 提问标识。
+             */
+            promptId: string;
+            /** @description 生成任务时的提问原文。 */
+            promptText: string;
+            /** @description 所属品牌。 */
+            site: components["schemas"]["CitationCheckOwner"];
+            /**
+             * Format: uuid
+             * @description 采集任务标识。
+             */
+            taskId: string;
+            /** @description 所属租户。 */
+            tenant: components["schemas"]["CitationCheckOwner"];
+            /** @description 这次尝试之后任务是否转到了备用渠道。 */
+            transferredToBackup: boolean;
+            /** @description 判定结论；basis 为 collector 且没有展示总数时，below_minimum 也可能是没有引用。 */
+            verdict: components["schemas"]["CitationVerdict"];
+        };
+        /** @description 引用判定明细里的租户或品牌。 */
+        CitationCheckOwner: {
+            /**
+             * Format: uuid
+             * @description 标识。
+             */
+            id: string;
+            /** @description 名称。 */
+            name: string;
+        };
+        /** @description 引用判定明细的一页，按领取时间倒序。 */
+        CitationCheckPage: {
+            /** @description 本页记录。 */
+            items: components["schemas"]["CitationCheckItem"][];
+            /** @description 下一页游标；没有更多时为空。 */
+            nextCursor: null | string;
         };
         /** @description 按站点时区汇总的一日外部引用事件。 */
         CitationDayView: {
@@ -35596,8 +35425,8 @@ export interface components {
              * @description 快照到期时间。
              */
             expiresAt: string;
-            /** @description 实际冻结的时间、模型和采集来源范围。 */
-            filters: components["schemas"]["AnalyticsFilter"];
+            /** @description 实际冻结的时间与平台范围。 */
+            filters: components["schemas"]["PublicAnalyticsFilter"];
             /** @description 归属与主机规范化版本。 */
             ownershipRulesVersion: string;
             /** @description 有限占位排除规则版本。 */
@@ -36008,6 +35837,26 @@ export interface components {
              */
             truncatedCount: null | number | string;
         };
+        /**
+         * @description 回答引用来源的读取状态。
+         * @enum {string}
+         */
+        CitationSummaryStatus: "read" | "absent" | "unreadable" | "unknown";
+        /** @description 回答的引用来源概况。 */
+        CitationSummaryView: {
+            /**
+             * Format: int32
+             * @description 平台展示的来源总数；平台不显示总数或没有记录时为空。大于 Usable 表示没有取全。
+             */
+            displayed: null | number | string;
+            /** @description read 已读到；absent 平台没有给引用；unreadable 有来源但没读到；unknown 没有记录引用读取情况。 */
+            status: components["schemas"]["CitationSummaryStatus"];
+            /**
+             * Format: int64
+             * @description 能拿到可用网址的来源数。
+             */
+            usable: number | string;
+        };
         /** @description 外部引用指标、分类分布及趋势。 */
         CitationsView: {
             /**
@@ -36250,6 +36099,11 @@ export interface components {
             urlHash: string;
         };
         /**
+         * @description 引用要求的判定结论（collector_app_device_attempts.citation_verdict）。
+         * @enum {string}
+         */
+        CitationVerdict: "qualified" | "none" | "below_minimum";
+        /**
          * @description 网站类型，与当前品牌归属相互独立。
          * @enum {string}
          */
@@ -36302,7 +36156,7 @@ export interface components {
              */
             truncatedCount: number | string;
         };
-        /** @description Cloro 回答中的公开引用。 */
+        /** @description 回答中的公开引用。 */
         CloroCitationView: {
             /** @description 来源域名。 */
             domain: null | string;
@@ -36499,19 +36353,19 @@ export interface components {
              */
             updatedAt: null | string;
         };
-        /** @description API 回答 Provider 目标请求。 */
+        /** @description 国外平台的采集目标请求。 */
         CloroTargetRequest: {
             answerMode?: null | components["schemas"]["AnswerMode"];
             /** @description 可选的 ISO 国家代码。 */
             country?: null | string;
             device?: null | components["schemas"]["CollectionDevice"];
-            /** @description 引擎代码：Cloro 引擎、doubao 或 deepseek。 */
+            /** @description 平台标识，例如 chatgpt。 */
             engine: string;
             /** @description 可选的 BCP-47 区域语言。 */
             locale?: null | string;
-            /** @description 可选的脱敏 Provider 选项。 */
+            /** @description 可选的服务选项。 */
             options?: unknown;
-            /** @description Provider：cloro、doubao_api 或 deepseek_api。 */
+            /** @description 服务标识；国外平台为 cloro。 */
             provider: string;
         };
         /** @description 发送到 Cloro 诊断接口的请求。 */
@@ -36550,7 +36404,7 @@ export interface components {
             /** @description 生成回答时使用的搜索词。 */
             webQueries: string[];
         };
-        /** @description Cloro Check 查询视图；不公开原始响应。 */
+        /** @description 一次检测的查询视图；不公开原始响应。 */
         CloroVisibilityCheckView: {
             analysis?: null | components["schemas"]["CheckAnalysisView"];
             answer: null | components["schemas"]["VisibilityAnswer"];
@@ -36564,8 +36418,6 @@ export interface components {
              * @description 采集 UTC 时间。
              */
             capturedAt: null | string;
-            /** @description 采集模式，固定 scraped。 */
-            captureMode: string;
             /**
              * Format: uuid
              * @description 检查标识。
@@ -36573,31 +36425,26 @@ export interface components {
             checkId: string;
             /** @description 按位置排序的引用。 */
             citations: components["schemas"]["CloroCitationView"][];
+            citationSummary?: null | components["schemas"]["CitationSummaryView"];
             /** @description 国家代码。 */
             country: string;
-            /** @description Cloro 采集设备，历史桌面回答为 desktop，安卓移动网页为 android；其他来源为空。 */
-            device?: null | string;
             /**
              * Format: int32
              * @description 从提交到完成的毫秒数。
              */
             durationMs: null | number | string;
-            /** @description 请求引擎。 */
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
-            /** @description 稳定错误码。 */
+            /** @description 对外原因码（NOT_COLLECTED_* 或 PLATFORM_UNAVAILABLE）；没有错误时为空。 */
             errorCode: null | string;
-            /** @description 安全错误摘要。 */
+            /** @description 原因说明；没有错误时为空。 */
             errorMessage: null | string;
-            /** @description 证据类别，固定 observed_surface。 */
-            evidenceClass: string;
-            /** @description Cloro 外部任务标识。 */
-            externalTaskId: null | string;
             /** @description 区域语言。 */
             locale: string;
             /** @description 实际模型版本。 */
             modelVersion: null | string;
-            /** @description 解析器版本。 */
-            parserVersion: null | string;
+            /** @description 平台标识。 */
+            platformKey: string;
             /**
              * Format: uuid
              * @description Prompt 标识。
@@ -36612,19 +36459,11 @@ export interface components {
              * @description 采集时 Prompt 版本标识。
              */
             promptVersionId?: null | string;
-            /** @description Provider。 */
-            provider: string;
-            /** @description 关联 Provider Task 状态。 */
-            providerTaskState: null | string;
             /**
-             * @description Provider 搜索词字段的可用状态。
+             * @description 搜索词的可用状态。
              * @default unknown
              */
             queryAvailability?: string;
-            /** @description 超限响应的摘要标识；不代表可下载地址。 */
-            rawResponseRef: null | string;
-            /** @description 脱敏响应的 SHA-256。 */
-            rawResponseSha256: null | string;
             resultQuality?: null | components["schemas"]["ResultQualityView"];
             /**
              * Format: uuid
@@ -36647,157 +36486,98 @@ export interface components {
              * @default false
              */
             snapshotMissing?: boolean;
-            /** @description 检查状态。 */
+            /** @description 检查状态；本周期没有采集到的为 cancelled。 */
             status: string;
             /**
              * Format: int32
              * @description 采集时的主体配置版本。
              */
             subjectConfigVersion?: null | number | string;
-            /** @description Provider 返回的搜索词。 */
+            /** @description 平台实际使用的搜索词。 */
             webQueries: string[];
         };
-        /** @description API 回答 Provider 的采集目标；采集模式与证据类别由 Provider 定义派生（cloro 为页面抓取，doubao_api、deepseek_api 与 packy_qwen / packy_glm / packy_kimi / packy_yuanbao 为接口响应）。 */
-        CloroVisibilityTarget: {
-            /**
-             * @description 回答模式 fast / deep；空值表示 Provider 默认模式。规范化（bool AnswerModeRules.TryNormalize(CloroVisibilityTarget target, out CloroVisibilityTarget normalized)）会把与默认相同的值折叠为空值，
-             *                 为空时不参与 JSON 序列化，目标键、选择哈希与请求哈希与引入回答模式前逐字节一致。
-             */
-            answerMode?: null | string;
-            /** @description 两位 ISO 国家代码；空值使用 Provider 默认国家（Cloro 为 US，豆包、DeepSeek 与 PackyAPI 固定 CN）。 */
-            country?: null | string;
-            /** @description Cloro 设备，安卓为 android；默认桌面在快照中省略。 */
-            device?: null | string;
-            /** @description 该 Provider 支持的引擎代码。 */
-            engine: string;
-            /** @description BCP-47 区域语言标识；空值继承 Prompt（豆包、DeepSeek 与 PackyAPI 固定 zh-CN）。 */
-            locale?: null | string;
-            /** @description Provider 选项；首期只允许空对象。 */
-            optionsJson?: null | string;
-            /** @description 已注册的 API 回答 Provider：cloro、doubao_api、deepseek_api、packy_qwen、packy_glm、packy_kimi 或 packy_yuanbao。 */
-            provider: string;
-        };
-        /** @description 一键补采中 API 渠道的结果。 */
-        CollectionBackfillApiResult: {
+        /** @description 补采结果中一个平台的明细；只列有计数或有原因的平台，按平台目录顺序。 */
+        CollectionBackfillPlatformView: {
             /**
              * Format: int32
-             * @description 补采的检测次数；未建立运行时为本次预计的检测次数，无法计算时为 0。
+             * @description 正在采集、本次跳过的组合数。
              */
-            checkCount: number | string;
-            /**
-             * Format: double
-             * @description 预计积分（每次检测 10 积分，与每日监控同价）。
-             */
-            estimatedCredits: number | string;
+            leasedCount: number | string;
+            /** @description 平台标识，例如 doubao、chatgpt。 */
+            platformKey: string;
             /**
              * Format: int32
-             * @description 正在采集中、本次跳过的「提问 × 目标」组合数：今天已有排队或进行中检测的组合（API 检测有超时，最终成功或失败；失败后再次补采即可补上）。
-             *                 重放、或在判断组合之前就未补采时为 0。
+             * @description 新排队的组合数（本周期都已结束且未采到，或还没有任务）。
              */
-            leasedCount?: number | string;
-            /** @description 面向用户的中文说明。 */
-            message: string;
+            queuedCount: number | string;
             /**
-             * @description 未补采或没有可补组合的原因码：NOTHING_TO_BACKFILL、SCHEDULED_SLOT_PENDING（定时采集进行中）、MONITORING_NOT_STARTED、
-             *                 MONITORING_PAUSED、CREDIT_INSUFFICIENT、TARGET_UNAVAILABLE / CLORO_KEY_POOL_EXHAUSTED（Provider 未配置或 Key 池耗尽）、MONITORING_BUSY、
-             *                 MONITORING_TOO_LARGE 或其他业务错误码；已提交时为空。
+             * @description 该平台还有组合没有补采的原因：CREDIT_INSUFFICIENT（积分不足）、PLATFORM_UNAVAILABLE（平台暂不可用）、
+             *                 SCHEDULED_SLOT_PENDING（下一轮定时采集即将开始，暂不新排队）或其他业务错误码；没有时为空。
              */
             reasonCode: null | string;
-            /** @description 是否按同一幂等键返回了之前建立的运行。 */
-            replayed: boolean;
             /**
-             * Format: uuid
-             * @description 补采运行标识；没有建立运行时为空。
+             * Format: int32
+             * @description 重新下发的组合数：只处理本周期还没结束的那个任务，不新建，也不另扣积分。
              */
-            runId: null | string;
+            requeuedCount: number | string;
             /**
-             * Format: double
-             * @description 余额不足时的积分缺口；其他情况为空。
+             * Format: int32
+             * @description 因积分不足未补采的组合数。
              */
-            shortfall?: null | number | string;
-            /** @description 处理结果。 */
-            status: components["schemas"]["CollectionBackfillApiStatus"];
+            skippedForCredits: number | string;
         };
         /**
-         * @description 一键补采中 API 渠道的处理结果。
+         * @description 一个品牌一次补采的处理结果。
          * @enum {string}
          */
-        CollectionBackfillApiStatus: "started" | "nothing_to_backfill" | "skipped";
-        /** @description 一键补采中 App 渠道的结果。 */
-        CollectionBackfillAppResult: {
+        CollectionBackfillStatus: "queued" | "partial" | "nothing_to_backfill" | "skipped" | "not_applicable";
+        /** @description 一个品牌一次补采的结果：国内平台与国外平台合成一组。各项计数都是「提问 × 平台」组合数，等于 Platforms 各平台之和。 */
+        CollectionBackfillView: {
             /**
              * Format: date-time
-             * @description 补采任务的截止时间（本周期结束，UTC）；没有插入时隙时为空。
+             * @description 新排队的国内平台组合的最晚截止时间（UTC）；没有时为空。
              */
             deadlineAt: null | string;
             /**
              * Format: double
-             * @description 预计积分（组合数 × 单价）；App 在领取时逐条预留，余额用完后剩余组合以 APP_NOT_COLLECTED_CREDIT 结束，不扣费。
+             * @description 新排队的组合预计消耗的积分，采到才扣；因积分不足一条都没有排队时，为补采全部缺失组合所需的积分。
              */
             estimatedCredits: number | string;
             /**
              * Format: int32
-             * @description 正在采集中、本次跳过的组合数：设备正持有有效租约的任务（不打断、不重发；它失败或租约过期后再次补采即可补上）。
+             * @description 正在采集、本次跳过的组合数；失败后可以再次补采。
              */
-            leasedCount?: number | string;
+            leasedCount: number | string;
             /** @description 面向用户的中文说明。 */
             message: string;
+            /** @description 逐平台明细，按平台目录顺序，只列有计数或有原因的平台。 */
+            platforms: components["schemas"]["CollectionBackfillPlatformView"][];
             /**
              * Format: int32
-             * @description 新排队的「提问 × 平台」组合数（本周期已记为未采集或还没有任务的组合），不含重新下发的任务。
+             * @description 新排队的组合数。
              */
-            pairCount: number | string;
+            queuedCount: number | string;
             /**
-             * @description 本次排队或重新下发、但平台当前处于暂停（运营暂停或验证熔断）的 App 平台标识：任务照常下发，平台恢复后才会被领取；
-             *                 周期结束仍未恢复的按未采集作废，不扣费。
-             */
-            pausedPlatforms?: string[];
-            /**
-             * @description 未补采或没有可补组合的原因码：NOTHING_TO_BACKFILL、SCHEDULED_SLOT_PENDING、APP_CHANNEL_NOT_OPEN、MONITORING_NOT_STARTED、
-             *                 MONITORING_PAUSED、CREDIT_INSUFFICIENT、TENANT_FROZEN（只在重放时出现：补采时隙排队之后、后台展开之前团队被冻结，该时隙已被跳过；
-             *                 团队恢复后换一个幂等键即可重新补采）或其他业务错误码；已排队时为空。
+             * @description 没有补采的原因码：NOTHING_TO_BACKFILL、SCHEDULED_SLOT_PENDING（定时采集进行中或即将开始）、MONITORING_NOT_STARTED、
+             *                 MONITORING_PAUSED、CREDIT_INSUFFICIENT、PLATFORM_UNAVAILABLE、TENANT_FROZEN、PLAN_MODEL_NOT_INCLUDED（套餐不含该模型）、
+             *                 BACKFILL_FAILED（内部错误，可用同一幂等键重试）或其他业务错误码。已有组合提交时，为国内或国外平台中整体未补采那一部分的原因；没有时为空。
              */
             reasonCode: null | string;
-            /** @description 是否按同一幂等键返回了之前插入的补采时隙。 */
+            /** @description 是否为同一幂等键的重试：返回之前已提交的补采，没有新的组合排队。 */
             replayed: boolean;
             /**
              * Format: int32
-             * @description 重新下发的组合数：本周期还开着的任务（排队未领取、失败后等待重试、被重试预算暂停、租约已过期）被原地重置为立即可领取，
-             *                 不新建任务、不新增或释放积分预留，截止时间不变。
+             * @description 重新下发的组合数：只处理本周期还没结束的那个任务，不新建，也不另扣积分。
              */
-            requeuedCount?: number | string;
-            /** @description 没有排队的平台及原因。 */
-            skippedPlatforms: components["schemas"]["CollectionBackfillPlatformSkip"][];
+            requeuedCount: number | string;
             /**
-             * Format: uuid
-             * @description 补采时隙标识；没有插入时隙时为空。
+             * Format: int32
+             * @description 因积分不足未补采的组合数。
              */
-            slotId: null | string;
-            /** @description 处理结果。queued 表示有新排队的组合（插入了补采时隙）或有重新下发的任务（只重新下发时不插入时隙，SlotId 为空）。 */
-            status: components["schemas"]["CollectionBackfillAppStatus"];
+            skippedForCredits: number | string;
+            /** @description 处理结果。 */
+            status: components["schemas"]["CollectionBackfillStatus"];
         };
-        /**
-         * @description 一键补采中 App 渠道的处理结果。
-         * @enum {string}
-         */
-        CollectionBackfillAppStatus: "queued" | "nothing_to_backfill" | "skipped";
-        /** @description 补采时没有排队的 App 平台及原因。 */
-        CollectionBackfillPlatformSkip: {
-            /** @description App 平台标识。 */
-            engine: string;
-            /** @description 原因码：APP_PLATFORM_UNAVAILABLE（平台没有可用入口）。暂停的平台照常排队，不在这里出现，见 PausedPlatforms。 */
-            reasonCode: string;
-        };
-        /** @description 一键补采的结果：两个渠道分别说明提交了多少、预计积分，以及没有提交的原因。 */
-        CollectionBackfillView: {
-            api: null | components["schemas"]["CollectionBackfillApiResult"];
-            app: null | components["schemas"]["CollectionBackfillAppResult"];
-        };
-        /**
-         * @description 目录行与回答记录上的采集渠道。
-         * @enum {string}
-         */
-        CollectionChannel: "api" | "app" | "web";
         /** @description 当前已迁移的采集渠道开关列表。 */
         CollectionChannelListView: {
             /** @description 按展示顺序排列：国内 API 提问、App 采集、Cloro 手机 App（安卓）、网页采集（网页采集只在执行迁移 091 后出现）。 */
@@ -36824,7 +36604,7 @@ export interface components {
         CollectionChannelView: {
             /**
              * Format: int32
-             * @description 已启用该渠道目标的活动品牌数（API 渠道不计 Cloro 目标），用于关闭前的确认提示。
+             * @description 受该开关影响的活动品牌数，用于关闭前的确认提示：App 与网页采集为启用了以该渠道为主渠道或备用渠道的国内平台的品牌，其余为已启用该渠道目标的品牌（API 渠道不计 Cloro 目标）。
              */
             affectedBrands: number | string;
             /** @description 渠道：api（国内 API 提问，不含经 Cloro 接入的国际模型）、app（App 采集）、cloro_android（Cloro 安卓移动网页）或 web（网页采集：国内大模型网页端，迁移 091）。 */
@@ -36848,90 +36628,11 @@ export interface components {
             /** @description 最后修改人的显示名（没有显示名时为邮箱）；用户不存在或从未修改时为空。 */
             updatedByName: null | string;
         };
-        /**
-         * @description API 渠道每日监控的状态。
-         * @enum {string}
-         */
-        CollectionCoverageApiState: "active" | "not_started" | "paused";
-        /** @description API 渠道（Cloro 与国内 API）当天的采集完成度：按主计划时区的品牌本地日计算。 */
-        CollectionCoverageApiView: {
-            /** @description 计数。只统计首轮、立即采集（含补采）、主计划与（已停用的）凌晨计划的检测；手动运行与自定义计划不计入。 */
-            counts: components["schemas"]["CollectionCoverageCounts"];
-            /**
-             * Format: double
-             * @description 补采全部缺失组合的预计积分（缺失组合数 × 采样数 × 单价）；查看者角色为空。
-             */
-            estimatedBackfillCredits: null | number | string;
-            /**
-             * Format: date
-             * @description 品牌本地日期（主计划时区；没有主计划时为品牌时区）。
-             */
-            localDate: string;
-            /** @description 缺失的组合（failed 与 not_generated），不截断，按提问标识、目标键排序。 */
-            missing: components["schemas"]["CollectionCoverageMissingItem"][];
-            /** @description 当天主时隙（主轮时刻）。 */
-            slot: components["schemas"]["CollectionCoverageSlotView"];
-            /** @description 每日监控状态；not_started 时计数全为 0、缺失清单为空。 */
-            state: components["schemas"]["CollectionCoverageApiState"];
-            /** @description 计算所用的 IANA 时区。 */
-            timeZone: string;
-        };
-        /** @description App 渠道缺失清单中的一个组合（平台由所在的平台项给出）。 */
-        CollectionCoverageAppMissingItem: {
-            /**
-             * Format: uuid
-             * @description 提问标识。
-             */
-            promptId: string;
-            /**
-             * @description 原因码：failed 时为未采集原因码（APP_NOT_COLLECTED_*）；not_generated 时为该品牌最近一个 App 时隙的跳过原因码，
-             *                 没有时为 NOT_IN_CYCLE。
-             */
-            reasonCode: null | string;
-            /** @description 缺失类型：failed（本周期内已记为未采集）或 not_generated（本周期没有采集任务）。 */
-            status: components["schemas"]["CollectionCoverageStatus"];
-        };
-        /** @description App 渠道一个平台当前周期的采集完成度。 */
-        CollectionCoverageAppPlatformView: {
-            /** @description 计数。应采 = 规划会产生的组合（不含被 App 提问规则或运营人员排除的提问，平台入口不可用时为 0）。 */
-            counts: components["schemas"]["CollectionCoverageCounts"];
-            /**
-             * Format: date-time
-             * @description 当前周期结束时间（UTC，即该平台按当前采集频率的下一个到期时隙）；平台还没有开始任何周期时为空。
-             */
-            cycleEndsAt: null | string;
-            /**
-             * Format: date-time
-             * @description 当前周期开始时间（UTC）；平台还没有开始任何周期时为空。
-             */
-            cycleStartsAt: null | string;
-            /** @description App 平台标识。 */
-            engine: string;
-            /** @description 不进入 App 渠道的提问，按原因码计数（不计入应采）。 */
-            excludedPrompts: components["schemas"]["AppReasonCount"][];
-            /**
-             * Format: int32
-             * @description 上一周期已记为未采集的检测数，只作参考，不进入缺失清单。
-             */
-            lastCycleNotCollected: number | string;
-            /** @description 缺失的组合（failed 与 not_generated），不截断。 */
-            missing: components["schemas"]["CollectionCoverageAppMissingItem"][];
-        };
-        /** @description App 渠道的采集完成度：每个平台按它当前采集频率的周期分别计算。 */
-        CollectionCoverageAppView: {
-            /**
-             * Format: double
-             * @description 补采全部缺失组合的预计积分（缺失组合数 × 单价；App 在领取时逐条预留）；查看者角色为空。
-             */
-            estimatedBackfillCredits: null | number | string;
-            /** @description 已启用的 App 平台，按目录顺序。 */
-            platforms: components["schemas"]["CollectionCoverageAppPlatformView"][];
-        };
         /** @description 当前周期的采集完成度计数；Expected = 其余五项之和。 */
         CollectionCoverageCounts: {
             /**
              * Format: int32
-             * @description 应采的「提问 × 目标」组合数（按当前配置重算，一天按 1 次计）。
+             * @description 应采的「提问 × 平台」组合数，按当前配置重算；平台暂不可用时只含本周期已有任务的组合。
              */
             expected: number | string;
             /**
@@ -36960,62 +36661,108 @@ export interface components {
              */
             succeeded: number | string;
         };
-        /** @description API 渠道缺失清单中的一个组合。 */
-        CollectionCoverageMissingItem: {
-            /** @description Cloro 采集设备（desktop 或 android）；其他来源为空。 */
-            device: null | string;
-            /** @description 模型（引擎）标识。 */
-            engine: string;
+        /** @description 一个平台缺失清单中的一条提问；每条提问只出现一次。 */
+        CollectionCoverageMissingPrompt: {
             /**
              * Format: uuid
              * @description 提问标识。
              */
             promptId: string;
-            /** @description 采集来源（Provider）。 */
-            provider: string;
             /**
-             * @description 原因码：failed 时为最后一条检测的错误码（检测没有错误码时为空）；not_generated 时取当天主时隙：
-             *                 整轮跳过时为其跳过原因码（如 CREDIT_INSUFFICIENT、CLORO_KEY_POOL_EXHAUSTED），已建立运行但带说明码时为说明码（如 PROVIDER_TARGETS_SKIPPED），
-             *                 时隙还在等待处理时为 SLOT_PENDING，其余为 NOT_IN_SLOT（例如时隙生成之后才把提问加入平台范围）。
+             * @description 原因码：NOT_COLLECTED_CITATIONS（未获取到足够的引用来源）、NOT_COLLECTED_CREDIT（积分不足）、NOT_COLLECTED_CAPACITY、
+             *                 NOT_COLLECTED_BINDING、NOT_COLLECTED_PLATFORM、NOT_COLLECTED_FAILED 或 PLATFORM_UNAVAILABLE；没有可说明的原因时为空。
              */
             reasonCode: null | string;
-            /** @description 缺失类型：failed（检测都已失败）或 not_generated（没有检测）。 */
+            /** @description 缺失类型：failed（本周期的采集都已结束且未采到）或 not_generated（本周期没有采集任务）。 */
             status: components["schemas"]["CollectionCoverageStatus"];
-            /** @description 采集目标键。 */
-            targetKey: string;
+        };
+        /** @description 一个平台当前周期的采集完成度：任一次采集成功即算已采。 */
+        CollectionCoveragePlatformView: {
+            /** @description 平台当前是否可用；为 false 时不再新采，只统计本周期已有的任务。 */
+            available: boolean;
+            /** @description 计数。国外平台只统计今天到期的采集。 */
+            counts: components["schemas"]["CollectionCoverageCounts"];
+            /**
+             * Format: date-time
+             * @description 当前周期结束时间（UTC），即该平台下一次到期的每日监控时刻；还没有开始任何周期时为空。
+             */
+            cycleEndsAt: null | string;
+            /**
+             * Format: date-time
+             * @description 当前周期开始时间（UTC），长度随平台的采集频率；还没有开始任何周期时为空。
+             */
+            cycleStartsAt: null | string;
+            /** @description 采集范围含该平台、但因提问规则或人工排除不能在国内平台采集的提问，按原因码计数，不计入应采；国外平台为空列表。 */
+            excludedPrompts: components["schemas"]["ExcludedPromptReason"][];
+            /** @description 分组：国内或国外。 */
+            group: components["schemas"]["PlatformGroup"];
+            /** @description 缺失的提问（failed 与 not_generated），不截断，按提问标识排序。 */
+            missing: components["schemas"]["CollectionCoverageMissingPrompt"][];
+            /** @description 平台标识，例如 doubao、chatgpt。 */
+            platformKey: string;
         };
         /**
-         * @description 当天主时隙（主轮时刻默认 12:01，可在后台系统设置修改）的状态。
+         * @description 品牌每日监控的状态，国内与国外平台合并。
          * @enum {string}
          */
-        CollectionCoverageSlotStatus: "not_generated" | "pending" | "completed" | "skipped";
-        /** @description 当天主时隙的状态与原因码。 */
-        CollectionCoverageSlotView: {
-            /** @description 跳过原因码，或已建立运行时的说明码；没有时为空。 */
-            code: null | string;
-            /** @description 时隙状态。 */
-            status: components["schemas"]["CollectionCoverageSlotStatus"];
-        };
+        CollectionCoverageState: "active" | "not_started" | "paused";
         /**
          * @description 一个应采「提问 × 目标」在当前周期的采集状态。
          * @enum {string}
          */
         CollectionCoverageStatus: "succeeded" | "in_progress" | "failed" | "not_generated" | "not_yet_scheduled";
-        /** @description 品牌当前周期的采集完成度复核：应采多少、已采多少、缺哪些「提问 × 目标」。API 与 App 两个渠道的口径分开返回。 */
+        /** @description 品牌当前周期的采集完成度复核：每个已启用的平台应采多少、已采多少、缺哪些提问。 */
         CollectionCoverageView: {
-            api: null | components["schemas"]["CollectionCoverageApiView"];
-            app: null | components["schemas"]["CollectionCoverageAppView"];
+            /**
+             * Format: double
+             * @description 补采全部缺失组合的预计积分，不含暂不可用的平台；查看者角色为空。
+             */
+            estimatedBackfillCredits: null | number | string;
             /**
              * Format: date-time
              * @description 计算时刻（UTC）。
              */
             generatedAt: string;
+            /**
+             * Format: date
+             * @description 品牌本地日期。
+             */
+            localDate: string;
+            /** @description 已启用的平台，按目录顺序。 */
+            platforms: components["schemas"]["CollectionCoveragePlatformView"][];
+            /** @description 品牌的监控状态。 */
+            state: components["schemas"]["CollectionCoverageState"];
+            /** @description 计算所用的 IANA 时区（监控计划的时区；还没有计划时为品牌时区）。 */
+            timeZone: string;
         };
         /**
-         * @description Cloro 网页采集使用的设备。
+         * @description 国外平台的浏览设备。
          * @enum {string}
          */
         CollectionDevice: "desktop" | "android";
+        /** @description 可监控的 AI 平台目录；每个平台只有一项，暂不可用的平台也在其中。 */
+        CollectionPlatformCatalogView: {
+            /** @description 全部平台，按目录顺序排列。 */
+            platforms: components["schemas"]["CollectionPlatformView"][];
+        };
+        /** @description 可监控的 AI 平台目录中的一个平台。 */
+        CollectionPlatformView: {
+            /** @description 当前是否可以新启用；为 false 时已启用的品牌保持启用，恢复后继续采集。 */
+            available: boolean;
+            /**
+             * Format: double
+             * @description 每条回答的积分单价。
+             */
+            creditsPerAnswer: number | string;
+            /** @description 平台名称。 */
+            displayName: string;
+            /** @description 分组：国内或国外。 */
+            group: components["schemas"]["PlatformGroup"];
+            /** @description 平台标识，例如 doubao、chatgpt；其他接口的 platformKey / platformKeys 使用同一取值。 */
+            platformKey: string;
+            /** @description 暂不可用时的说明；可用时为空。 */
+            unavailableMessage: null | string;
+        };
         /** @description 固定规模预览，含按此预览创建运行时预计预占的积分。 */
         CollectionPreviewView: {
             /** @description 所选目标可用性。 */
@@ -37027,7 +36774,7 @@ export interface components {
             estimatedAmount: null | number | string;
             /**
              * Format: double
-             * @description 预计 Provider 调用单位。
+             * @description 预计调用单位，等于预期 Check 数。
              */
             estimatedUnits: number | string;
             /**
@@ -37040,6 +36787,8 @@ export interface components {
              * @description 预览过期 UTC 时间。
              */
             expiresAt: string;
+            /** @description 预览包含的平台标识，按目录顺序。 */
+            platformKeys?: string[];
             /**
              * Format: uuid
              * @description 预览标识。
@@ -37068,91 +36817,11 @@ export interface components {
              * @default 1
              */
             targetConfigVersion?: number | string;
-            /** @description 固定的 Target 集合。 */
-            targets: components["schemas"]["SiteTargetWrite"][];
-        };
-        /** @description 自定义平台范围提问在一次选择中的有效目标。 */
-        CollectionPromptTargets: {
-            /**
-             * Format: uuid
-             * @description 提问标识。
-             */
-            promptId: string;
-            /** @description 有效目标键（string CollectionIdentity.TargetKey(CloroVisibilityTarget target)），互不重复且按序数排序。 */
-            targetKeys: string[];
-        };
-        /** @description 定时采集的固定选择；编辑计划不会改变已经领取的时隙。 */
-        CollectionScheduleSelection: {
-            /** @description 要采集的 Prompt 标识。 */
-            promptIds: string[];
-            /** @description 只列出自定义平台范围的提问及其有效目标；为空表示全部提问 × 全部目标（全笛卡尔积）。只用于每日自动监控，手动计划忽略此字段。 */
-            promptTargets?: null | components["schemas"]["CollectionPromptTargets"][];
-            /**
-             * Format: int32
-             * @description 每个 Prompt 与目标的独立样本数。
-             * @default 1
-             */
-            sampleCount?: number | string;
-            /** @description 要采集的目标；存在自定义平台范围时为各提问有效目标的并集。 */
-            targets: components["schemas"]["CloroVisibilityTarget"][];
-        };
-        /** @description 定时采集计划的公开视图。 */
-        CollectionScheduleView: {
-            /** @description 每日 daily 或每周 weekly。 */
-            cadence: string;
-            /**
-             * Format: date-time
-             * @description 创建的 UTC 时间。
-             */
-            createdAt: string;
-            /**
-             * Format: int32
-             * @description 每周计划的星期，星期日为 0。
-             */
-            dayOfWeek: null | number | string;
-            /** @description 是否启用。 */
-            enabled: boolean;
-            /**
-             * Format: uuid
-             * @description 计划标识。
-             */
-            id: string;
-            /** @description 计划的当地时刻，格式 HH:mm。 */
-            localTime: string;
-            /**
-             * Format: int32
-             * @description 因停机而跳过的累计时隙数。
-             */
-            missedSlots: number | string;
-            /** @description 计划名称。 */
-            name: string;
-            /**
-             * Format: date-time
-             * @description 下次执行的 UTC 时间。
-             */
-            nextSlotAt: null | string;
-            /** @description 固定的采集选择。 */
-            selection: components["schemas"]["CollectionScheduleSelection"];
-            /**
-             * Format: uuid
-             * @description 所属站点。
-             */
-            siteId: string;
-            /** @description IANA 时区标识。 */
-            timeZone: string;
-            /**
-             * Format: date-time
-             * @description 更新的 UTC 时间。
-             */
-            updatedAt: string;
-            /**
-             * Format: int32
-             * @description 配置版本，PATCH 时用作预期版本。
-             */
-            version: number | string;
         };
         /** @description 按 Prompt、标签及目标选取待采集样本。 */
         CollectionSelection: {
+            /** @description 品牌已启用的国外平台标识，例如 chatgpt；与 TargetIds 二选一。国内平台返回 400 PLATFORM_MANUAL_RUN_UNSUPPORTED。 */
+            platformKeys?: null | string[];
             /** @description 显式 Prompt 标识。 */
             promptIds: null | string[];
             /**
@@ -37172,73 +36841,6 @@ export interface components {
             code: string;
             /** @description 面向用户的中文说明。 */
             message: string;
-        };
-        /** @description 采集目标及能力。 */
-        CollectionTargetView: {
-            /** @description 回答能力。 */
-            answerCapability: string;
-            answerMode?: null | components["schemas"]["AnswerMode"];
-            /** @description 当前可用性。 */
-            availability: string;
-            /** @description 采集模式。 */
-            captureMode: string;
-            channel?: null | components["schemas"]["CollectionChannel"];
-            /** @description 引用能力。 */
-            citationCapability: string;
-            /** @description 国家代码。 */
-            country: string;
-            /**
-             * Format: double
-             * @description App 目标开启深度思考时，每条回答在基础价格之外加收的积分（目前为 5）。只有该平台已开放深度思考
-             *                 （supportedAnswerModes 含 deep）的 App 行返回，其余行省略。
-             */
-            deepThinkingExtraCredits?: null | number | string;
-            /** @description Provider 默认回答模式（等于引入回答模式前的实际采集行为，例如豆包、元宝为 deep）；写入时省略 answerMode 即为该模式。 */
-            defaultAnswerMode?: components["schemas"]["AnswerMode"];
-            /** @description Cloro 采集设备，desktop 表示网页端，android 表示安卓手机移动版网页。其他来源省略。 */
-            device?: null | string;
-            /** @description 前端显示名称。 */
-            displayName: string;
-            /** @description 站点是否启用。 */
-            enabled: boolean;
-            /** @description 采集引擎。 */
-            engine: string;
-            /** @description 证据类别。 */
-            evidenceClass: string;
-            fixedFrequency?: null | components["schemas"]["MonitoringFrequency"];
-            frequency?: null | components["schemas"]["MonitoringFrequency"];
-            /**
-             * Format: date
-             * @description 只读：3天1次 / 1周1次 的锚点日期（监控计划时区的本地日期，没有监控计划时为品牌时区），
-             *                 目标新启用或频率改为这两种之一时写为当天；目录项及未设置时为空。
-             *                 App 目标新启用时同样写为当天（启用后立即开始第一个周期），无论哪种频率，App 时隙都只在锚点当天及之后到期。
-             */
-            frequencyAnchor?: null | string;
-            /** @description 语言标识。 */
-            locale: string;
-            /**
-             * @description 该 Provider 是否可参与定时监控（API 回答 Provider 走每日监控，App 目标按自己的采集频率走 App 计划，网页端目标 web_collector 走网页计划）；旧桌面网页采集目标（domestic_collector）为 false。是否启用见 Enabled。
-             * @default false
-             */
-            monitoringEligible?: boolean;
-            /** @description 采集 Provider。 */
-            provider: string;
-            /** @description 搜索词能力。 */
-            searchQueryCapability: string;
-            /**
-             * @description 该 Provider 支持的回答模式，按界面列顺序排列；不支持的模式在弹窗中显示为「—」。未注册的 Provider（如国内网页采集）为 [fast]。
-             *                 网页端目标（web_collector）恒为 [fast]（不开放深度思考，提交 deep 返回 400 ANSWER_MODE_UNSUPPORTED）。
-             *                 App 目标按平台给出：该平台已开放深度思考时为 [fast, deep]，否则为 [fast]（迁移 075 未部署时全部为 [fast]）。
-             */
-            supportedAnswerModes?: null | components["schemas"]["AnswerMode"][];
-            /**
-             * Format: uuid
-             * @description 站点目标标识；目录项为空。
-             */
-            targetId: null | string;
-            /** @description 采集目标键（Provider、引擎、模式、国家与语言的稳定摘要），提问平台范围 targetKeys 使用该值。 */
-            targetKey?: null | string;
-            unavailableReason?: null | components["schemas"]["CollectionTargetUnavailableReason"];
         };
         /** @description 账号模式 Collector 的只读预检请求。 */
         CollectorEligibilityRequest: {
@@ -37982,14 +37584,14 @@ export interface components {
             localTime: string;
             /** @description 计划名称；不能使用系统保留的计划名称。 */
             name: string;
-            /** @description 固定的 Prompt、Target 和样本数。 */
-            selection: components["schemas"]["CollectionScheduleSelection"];
+            /** @description 固定的提问、平台和样本数。 */
+            selection: components["schemas"]["PlatformScheduleSelection"];
             /** @description IANA 时区标识。 */
             timeZone: string;
         };
         /** @description 创建运行请求。 */
         CreateVisibilityRunRequest: {
-            /** @description 兼容的国内 Collector 平台入口，最多 20 个；非 Development 环境只允许系统管理员使用，不计费。 */
+            /** @description 系统管理员测试用的平台入口，最多 20 个，不计费；其他人使用返回 403 ADMIN_REQUIRED。 */
             platforms: null | components["schemas"]["PlatformSelectionRequest"][];
             /**
              * Format: uuid
@@ -38001,9 +37603,8 @@ export interface components {
             /** @description 已忽略，由服务端写入：运行的发起人标识按会话用户生成，本字段仅为兼容旧客户端保留，不被存储，也不参与任何计费判断。 */
             requestedBy?: null | string;
             /**
-             * @description 网页执行器：省略时是旧桌面网页任务；web_node 时创建网页节点测试运行（迁移 090）：只能与 platforms 一起使用，任何环境都只限系统管理员，
-             *     不计费，任务由网页节点（collector:web:serve）领取，截止时间为创建后 24 小时；未执行 090 时返回 503 WEB_NODE_SCHEMA_NOT_MIGRATED。
-             *     其他值（包括已下线的 android_browser）返回 400 INVALID_WEB_EXECUTOR。
+             * @description 系统管理员测试用的执行方式：省略，或为 web_node（只能与 platforms 一起使用，不计费，截止时间为创建后 24 小时；
+             *     未执行迁移 090 时返回 503 WEB_NODE_SCHEMA_NOT_MIGRATED）。其他值返回 400 INVALID_WEB_EXECUTOR。
              */
             requiredWebExecutor?: null | string;
             /**
@@ -38020,7 +37621,7 @@ export interface components {
             tagIds?: null | string[];
             /** @description 站点已启用 Target 标识。 */
             targetIds?: null | string[];
-            /** @description API 回答 Provider（cloro、doubao_api、deepseek_api）采集目标。 */
+            /** @description 国外平台的采集目标；国内平台返回 400 PLATFORM_MANUAL_RUN_UNSUPPORTED。 */
             targets?: null | components["schemas"]["CloroTargetRequest"][];
         };
         /** @description 租户积分账户视图。 */
@@ -38136,7 +37737,7 @@ export interface components {
              * @description 团队时区的自然日。
              */
             date: string;
-            /** @description 按类型拆分的用量，按积分降序。 */
+            /** @description 按类型与平台拆分的用量，按积分降序。 */
             items: components["schemas"]["CreditUsageItem"][];
             /**
              * Format: double
@@ -38146,7 +37747,6 @@ export interface components {
         };
         /** @description 某操作类型的积分用量。 */
         CreditUsageItem: {
-            channel?: null | components["schemas"]["CollectionChannel"];
             /**
              * Format: int32
              * @description 结算笔数：文章类为篇数，提问监控为检测条数，文章链接监控为轮次数，智能微调为次数。
@@ -38157,12 +37757,13 @@ export interface components {
              * @description 结算积分合计。
              */
             credits: number | string;
+            /** @description 平台标识，只有提问监控（prompt_monitoring）有值，每个平台一条；取不到平台时与其他类型一样为空。 */
+            platformKey: null | string;
             /** @description 操作类型。 */
             type: components["schemas"]["CreditUsageType"];
         };
         /** @description 最近一笔结算，不受查询区间限制。 */
         CreditUsageLatest: {
-            channel?: null | components["schemas"]["CollectionChannel"];
             /**
              * Format: double
              * @description 结算积分。
@@ -38173,6 +37774,8 @@ export interface components {
              * @description 结算 UTC 时间。
              */
             occurredAt: string;
+            /** @description 平台标识，只有提问监控有值；取不到平台时为空。 */
+            platformKey: null | string;
             /** @description 操作类型。 */
             type: components["schemas"]["CreditUsageType"];
         };
@@ -38208,7 +37811,7 @@ export interface components {
              * @description 区间内积分合计。
              */
             totalCredits: number | string;
-            /** @description 区间内各类型合计，按积分降序；不含积分为 0 的类型。 */
+            /** @description 区间内按类型与平台的合计，按积分降序；不含积分为 0 的条目。 */
             totals: components["schemas"]["CreditUsageItem"][];
         };
         /** @description 游标分页结果。 */
@@ -38254,13 +37857,6 @@ export interface components {
             nextCursor: null | string;
         };
         /** @description 游标分页结果。 */
-        CursorPageOfCollectionScheduleView: {
-            /** @description 当前页数据。 */
-            items: components["schemas"]["CollectionScheduleView"][];
-            /** @description 下一页不透明游标；没有下一页时为空。 */
-            nextCursor: null | string;
-        };
-        /** @description 游标分页结果。 */
         CursorPageOfCompetitorView: {
             /** @description 当前页数据。 */
             items: components["schemas"]["CompetitorView"][];
@@ -38271,6 +37867,13 @@ export interface components {
         CursorPageOfKnowledgeDocumentView: {
             /** @description 当前页数据。 */
             items: components["schemas"]["KnowledgeDocumentView"][];
+            /** @description 下一页不透明游标；没有下一页时为空。 */
+            nextCursor: null | string;
+        };
+        /** @description 游标分页结果。 */
+        CursorPageOfPlatformScheduleView: {
+            /** @description 当前页数据。 */
+            items: components["schemas"]["PlatformScheduleView"][];
             /** @description 下一页不透明游标；没有下一页时为空。 */
             nextCursor: null | string;
         };
@@ -38410,6 +38013,17 @@ export interface components {
              */
             webSearchRequests: null | number | string;
         };
+        /**
+         * @description 提问不能在国内平台采集的原因。
+         * @enum {string}
+         */
+        DomesticIneligibleReason: "EMPTY" | "TOO_LONG" | "MULTILINE" | "CONTROL_CHARACTER" | "CONTAINS_URL" | "EXCLUDED_BY_OPERATOR";
+        /** @description 提问能否在国内平台采集。 */
+        DomesticPromptEligibility: {
+            /** @description 是否可以采集。 */
+            eligible: boolean;
+            reasonCode: null | components["schemas"]["DomesticIneligibleReason"];
+        };
         /** @description 豆包诊断请求。 */
         DoubaoTestRequest: {
             /** @description BCP-47 区域语言；省略时为 zh-CN。 */
@@ -38481,6 +38095,26 @@ export interface components {
         EntityTagHeaderValue: {
             isWeak?: boolean;
             tag?: components["schemas"]["StringSegment"];
+        };
+        /** @description 不采集国内平台的一种原因。 */
+        ExcludedPromptReason: {
+            /**
+             * Format: int32
+             * @description 提问数。
+             */
+            count: number | string;
+            /** @description EMPTY、TOO_LONG、MULTILINE、CONTROL_CHARACTER、CONTAINS_URL 或 EXCLUDED_BY_OPERATOR。 */
+            reasonCode: string;
+        };
+        /** @description 不采集国内平台的提问数。 */
+        ExcludedPromptsView: {
+            /** @description 按原因汇总，按原因码排序。 */
+            byReason: components["schemas"]["ExcludedPromptReason"][];
+            /**
+             * Format: int32
+             * @description 合计，每条提问只计一次；没有选择国内平台时为 0。
+             */
+            total: number | string;
         };
         /**
          * @description 可解释的曝光效果分数（exposure-v2，0–100）：40 × 提及率 + 30 × 名次分 + 20 × 声量（按出现次数）+ 10 × 自有引用率。
@@ -38597,7 +38231,7 @@ export interface components {
             unknownChecks: number | string;
             /**
              * Format: int64
-             * @description 采集端尝试读取搜索词但失败的 Check 数。
+             * @description 尝试读取搜索词但没有读到的 Check 数。
              * @default 0
              */
             unreadableChecks?: number | string;
@@ -38769,7 +38403,7 @@ export interface components {
              * @description 剩余全站名额。
              */
             dailyRemaining: number | string;
-            /** @description 当前可用的 App 平台。 */
+            /** @description 当前可用的 AI 平台。 */
             platforms: components["schemas"]["FreeCheckPlatform"][];
             /**
              * Format: int32
@@ -38809,7 +38443,7 @@ export interface components {
              * @description 提问下标，从 0 开始。
              */
             promptIndex: number | string;
-            /** @description App 实际保存的无链接来源，仅对已登录用户提供。 */
+            /** @description 回答中没有链接的来源，仅对已登录用户提供。 */
             sourcesWithoutUrl: null | components["schemas"]["AppSourceWithoutUrlView"][];
             /** @description done 表示有回答，no_answer 表示成功但无回答，not_collected 表示未采集。 */
             status: string;
@@ -38866,7 +38500,7 @@ export interface components {
             /** @description 规范化的域名。 */
             domain: string;
         };
-        /** @description 参与免费体检的 App 平台。 */
+        /** @description 参与免费体检的 AI 平台。 */
         FreeCheckPlatform: {
             /** @description 平台名称。 */
             displayName: string;
@@ -38959,64 +38593,12 @@ export interface components {
             reason?: null | string;
         };
         /**
-         * @description 后台「全局补采」的结果（task 12-17-backfill-today-regardless-collector）：对全部活动品牌（有任一启用的 API、App 或网页端监控目标，
-         *     排除内部系统租户）逐个、按当时状态检查各渠道当前周期还缺的组合并补采，最后汇总。不限次数；同一幂等键重试不重复下发。
-         *     渠道不适用的不计入各项计数；Leased、CreditInsufficient、Skipped、Replayed 是 API、App、网页端三个渠道的合计，
-         *     排队与重新下发按渠道分列（AppQueued / AppRequeued、WebQueued / WebRequeued）。
+         * @description 后台「全局补采」的结果：对全部活动品牌（有任一启用的监控平台，排除内部系统租户）逐个、按当时状态检查当前周期还缺的组合并补采后的明细，
+         *     不含汇总。不限次数；同一幂等键重试不重复下发。
          */
         GlobalBackfillTodayView: {
-            /**
-             * Format: int32
-             * @description 本次新建立的 API 补采运行数（不含同一幂等键返回的已有运行）。
-             */
-            apiStarted: number | string;
-            /**
-             * Format: int32
-             * @description 本次新插入的 App 补采时隙数（不含同一幂等键返回的已有时隙，也不含只重新下发的品牌）。
-             */
-            appQueued: number | string;
-            /**
-             * Format: int32
-             * @description App 渠道重新下发的组合数合计：本周期还开着的任务被原地重置为立即可领取（不新建任务、不新增积分预留）。
-             */
-            appRequeued: number | string;
-            /**
-             * Format: int32
-             * @description 检查的品牌数。
-             */
-            brandCount: number | string;
-            /**
-             * Format: int32
-             * @description 因积分不足未补采的渠道数（三个渠道合计；网页端单独判断余额，不足时只跳过该品牌的网页端部分）。
-             */
-            creditInsufficient: number | string;
-            /** @description 逐品牌结果（每个品牌 API、App 与网页端三个渠道），按团队名称、品牌名称排序。 */
+            /** @description 逐品牌结果，按团队名称、品牌名称排序。 */
             items: components["schemas"]["ModelBackfillTodayItem"][];
-            /**
-             * Format: int32
-             * @description 正在采集中、本次跳过的组合数合计（三个渠道）：App 与网页端为采集端持有有效租约的任务，API 为今天已有排队或进行中检测的组合。
-             */
-            leased: number | string;
-            /**
-             * Format: int32
-             * @description 按同一幂等键直接返回已有补采的渠道数。
-             */
-            replayed: number | string;
-            /**
-             * Format: int32
-             * @description 其余未补采的渠道数（含没有可补的组合、监控暂停或未开启、团队冻结、定时采集进行中、处理失败等）。
-             */
-            skipped: number | string;
-            /**
-             * Format: int32
-             * @description 本次新插入的网页端补采时隙数（不含同一幂等键返回的已有时隙，也不含只重新下发的品牌）。
-             */
-            webQueued?: number | string;
-            /**
-             * Format: int32
-             * @description 网页端渠道重新下发的组合数合计：从未发出的网页端任务被原地重置为立即可领取（可能已发出的不重置，先收尾再新建任务重问，计入 WebQueued 的时隙）。
-             */
-            webRequeued?: number | string;
         };
         /** @description Google 内部搜索或购物链接的解析结果。 */
         GoogleInternalRow: {
@@ -39141,36 +38723,38 @@ export interface components {
          * @enum {string}
          */
         InstantCollectionStatus: "started" | "already_collected" | "skipped";
-        /** @description 新增提问或给提问新增模型后的立即采集结果；只附在写接口响应中，立即采集失败不影响写操作本身。 */
+        /** @description 新增提问、给提问新增平台、保存监控配置或开启监控后的立即采集结果；只附在写接口响应中，立即采集失败不影响写操作本身。提问的写入只统计本次的提问，不含品牌此前未采到的。国外与国内平台合成一个结果，是写入那一刻的判断，不预留国内平台的积分。 */
         InstantCollectionView: {
             /**
              * Format: int32
-             * @description 本次立即采集的检测次数（提问 × 模型单元格 × 采样数）；未建立运行时为本次预计的检测次数，无法计算时为 0。
+             * @description 本次开始采集的检测次数，合计国外与国内平台；大于 0 时状态一定是 started。余额一条都不够时为 0；因服务不可用等其他原因未采集时为原本要采的次数，无法计算时为 0。
              */
             checkCount: number | string;
             /**
              * Format: double
-             * @description 本次立即采集预计积分（每次检测 10 积分，与每日监控同价）。
+             * @description 本次开始采集的预计积分（每次检测 10 积分）；余额一条都不够时为全部所需积分。
              */
             estimatedCredits: number | string;
             /** @description 面向用户的中文说明。 */
-            message?: null | string;
+            message: null | string;
             /**
-             * @description 未立即采集的原因码：CREDIT_INSUFFICIENT（余额不足）、TARGET_UNAVAILABLE / CLORO_KEY_POOL_EXHAUSTED（采集服务未配置或 Key 池耗尽）、
+             * @description 未立即采集的原因码：CREDIT_INSUFFICIENT（余额不足）、
              *                 MONITORING_PAUSED（监控计划已暂停）、MONITORING_TARGETS_REQUIRED（提问没有有效模型）、MONITORING_BUSY（品牌监控正忙）、
-             *                 MONITORING_TOO_LARGE（超过每轮 1000 次检测）、INSTANT_COLLECTION_FAILED（未预期的错误）或其他业务错误码；已开始或当天已采集时为空。
+             *                 MONITORING_TOO_LARGE（超过每轮 1000 次检测）、SCHEDULED_SLOT_PENDING（定时采集即将开始或正在进行，之后自动补上）、PLATFORM_UNAVAILABLE（所选平台暂不可用）、
+             *                 MONITORING_SELECTION_EMPTY（没有可在国内平台采集的提问）、INSTANT_COLLECTION_FAILED（未预期的错误）或其他业务错误码；已开始或当天已采集时为空。
              */
-            reasonCode?: null | string;
-            /**
-             * Format: uuid
-             * @description 已建立的采集运行标识；未建立运行时为空。
-             */
-            runId: null | string;
+            reasonCode: null | string;
             /**
              * Format: double
-             * @description 余额不足时的积分缺口（预计积分 − 可用积分）；其他情况为空。
+             * @description 因积分不足未采的部分还差多少积分；没有这样的部分时为空。
              */
-            shortfall?: null | number | string;
+            shortfall: null | number | string;
+            /**
+             * Format: int32
+             * @description 因积分不足未采的检测次数，合计国外与国内平台；国内平台按提问创建顺序够几条采几条，国外平台不够则整批不采。
+             * @default 0
+             */
+            skippedForCredits: number | string;
             /** @description 处理状态：started（已开始采集）、already_collected（当天已采集）或 skipped（未立即采集）。 */
             status: components["schemas"]["InstantCollectionStatus"];
         };
@@ -39994,60 +39578,10 @@ export interface components {
             /** Format: double */
             value: null | number | string;
         };
-        /** @description 管理员补采（按模型「补采今日」与后台「全局补采」）中一个品牌一个渠道的结果。 */
-        ModelBackfillChannelResult: {
-            /**
-             * Format: double
-             * @description 预计积分：API 渠道按每日监控口径（检测次数 × 单价），App 渠道按新排队的组合数与回答模式（领取时逐条预留），
-             *                 网页端渠道为新排队的组合数 × 10（只有快速回答，补采时隙展开时整批预留）。
-             */
-            estimatedCredits: number | string;
-            /**
-             * Format: int32
-             * @description 正在采集中、本次跳过的组合数：App 与网页端渠道为采集端正持有有效租约的任务，API 渠道为今天已有排队或进行中检测的组合。
-             *                 它们失败或租约过期后再次补采即可补上。
-             */
-            leasedCount?: number | string;
-            /** @description 中文说明。 */
-            message: string;
-            /**
-             * Format: int32
-             * @description 本次新补采（或同一幂等键已补采）的「提问 × 模型」组合数，App 渠道不含重新下发的任务；未补采时为预计的组合数，无法计算时为 0。
-             */
-            pairCount: number | string;
-            /** @description 本次排队或重新下发、但当前处于暂停（运营暂停或验证熔断）的 App 平台标识：任务照常下发，平台恢复后才会被领取。API 与网页端渠道恒为空。 */
-            pausedPlatforms?: string[];
-            /**
-             * @description 原因码：CREDIT_INSUFFICIENT（积分不足）、TENANT_FROZEN（团队已冻结）、PLAN_MODEL_NOT_INCLUDED（套餐不含该模型）、
-             *                 MONITORING_PAUSED（监控已暂停）、MONITORING_NOT_STARTED（还没开启监控）、SCHEDULED_SLOT_PENDING（定时采集进行中）、
-             *                 NOTHING_TO_BACKFILL（没有可补的组合）、APP_CHANNEL_NOT_OPEN（团队未开放 App 渠道）、
-             *                 APP_PLATFORM_UNAVAILABLE（App 平台没有可用入口）、BACKFILL_FAILED（处理该品牌时发生内部错误，结果未确认，可用同一幂等键重试且不会重复补采）
-             *                 或其他业务错误码；已提交、已排队时为空。平台暂停不再跳过补采（见 PausedPlatforms）。
-             */
-            reasonCode: null | string;
-            /** @description 是否按同一幂等键返回了之前发起的补采（同一次请求重试不会再次补采）。 */
-            replayed: boolean;
-            /**
-             * Format: int32
-             * @description 重新下发的组合数：App 渠道为本周期还开着的任务（排队未领取、失败后等待重试、被重试预算暂停、租约已过期）被原地重置为立即可领取；
-             *                 网页端渠道只重置从未发出的任务（从未被领取，或每次失败都是「未发送」），可能已发出的（租约过期未提交、已发送或发送状态未知）
-             *                 绝不原地重置，而是先按未采集收尾、退回积分，再计入 PairCount 新建任务重问一次。不新建任务、不新增或释放积分预留。API 渠道恒为 0。
-             */
-            requeuedCount?: number | string;
-            /** @description 处理结果。 */
-            status: components["schemas"]["ModelBackfillChannelStatus"];
-        };
-        /**
-         * @description 管理员补采（按模型「补采今日」与后台「全局补采」）中一个品牌一个渠道的处理结果。
-         * @enum {string}
-         */
-        ModelBackfillChannelStatus: "started" | "queued" | "nothingToBackfill" | "skipped" | "notApplicable";
         /** @description 管理员补采（按模型「补采今日」与后台「全局补采」）中一个品牌的结果。 */
         ModelBackfillTodayItem: {
-            /** @description API 渠道（Cloro 与国内 API）的结果。 */
-            api: components["schemas"]["ModelBackfillChannelResult"];
-            /** @description App 渠道的结果。 */
-            app: components["schemas"]["ModelBackfillChannelResult"];
+            /** @description 该品牌的补采结果，形状与品牌侧补采相同；同一幂等键的重试返回的品牌 Replayed 为 true。 */
+            result: components["schemas"]["CollectionBackfillView"];
             /**
              * Format: uuid
              * @description 品牌标识。
@@ -40062,74 +39596,18 @@ export interface components {
             tenantId: string;
             /** @description 团队名称。 */
             tenantName: string;
-            /** @description 网页端渠道（国内大模型网页端，网页节点采集）的结果，形态同 App；品牌没有（该模型的）网页端目标或「网页采集」开关关闭时为 notApplicable。 */
-            web: components["schemas"]["ModelBackfillChannelResult"];
         };
         /** @description 管理员「补采今日」请求（请求体可省略）。 */
         ModelBackfillTodayRequest: {
             /** @description 操作原因（可选），最多 500 字符，写入后台审计记录。 */
             reason?: null | string;
         };
-        /**
-         * @description 管理员「补采今日」的结果：对所有用到该模型的活动品牌（与列表 affectedBrands 同口径，排除内部系统租户）逐个判断后的汇总与明细。
-         *     各计数按「品牌 × 渠道」的结果统计，渠道不适用的不计；CreditInsufficient、Skipped、Replayed 与 Leased 是 API、App、网页端三个渠道的合计，
-         *     排队与重新下发按渠道分列（AppQueued / AppRequeued、WebQueued / WebRequeued）。
-         */
+        /** @description 管理员「补采今日」的结果：对所有用到该模型的活动品牌（与列表 affectedBrands 同口径，排除内部系统租户）逐个判断后的明细，不含汇总。 */
         ModelBackfillTodayView: {
-            /**
-             * Format: int32
-             * @description 本次新建立的 API 补采运行数（不含同一幂等键返回的已有运行）。
-             */
-            apiStarted: number | string;
-            /**
-             * Format: int32
-             * @description 本次新插入的 App 补采时隙数（不含同一幂等键返回的已有时隙，也不含只重新下发的渠道）。
-             */
-            appQueued: number | string;
-            /**
-             * Format: int32
-             * @description App 渠道重新下发的组合数合计（各品牌 RequeuedCount 之和）。
-             */
-            appRequeued?: number | string;
-            /**
-             * Format: int32
-             * @description 判断的品牌数。
-             */
-            brandCount: number | string;
-            /**
-             * Format: int32
-             * @description 因积分不足未补采的渠道数。
-             */
-            creditInsufficient: number | string;
             /** @description 引擎代码。 */
             engine: string;
             /** @description 逐品牌结果，按团队名称、品牌名称排序。 */
             items: components["schemas"]["ModelBackfillTodayItem"][];
-            /**
-             * Format: int32
-             * @description 正在采集中、本次跳过的组合数合计（API、App、网页端三个渠道各品牌 LeasedCount 之和）。
-             */
-            leased?: number | string;
-            /**
-             * Format: int32
-             * @description 按同一幂等键直接返回已有补采的渠道数。
-             */
-            replayed: number | string;
-            /**
-             * Format: int32
-             * @description 其余未补采的渠道数（含没有可补的组合、监控暂停、团队冻结、套餐不含、定时采集进行中等）。
-             */
-            skipped: number | string;
-            /**
-             * Format: int32
-             * @description 本次新插入的网页端补采时隙数（不含同一幂等键返回的已有时隙，也不含只重新下发的渠道）。
-             */
-            webQueued?: number | string;
-            /**
-             * Format: int32
-             * @description 网页端渠道重新下发的组合数合计（各品牌网页端 RequeuedCount 之和，只含从未发出的任务）。
-             */
-            webRequeued?: number | string;
         };
         /**
          * @description 采集模型的分组。
@@ -40193,17 +39671,12 @@ export interface components {
             answerMode?: null | components["schemas"]["AnswerMode"];
             /** @description 是否保存了非空回答。 */
             answerPresent: boolean;
-            app?: null | components["schemas"]["AppAnswerView"];
             brandMetrics?: null | components["schemas"]["CheckBrandMetrics"];
             /**
              * Format: date-time
              * @description 实际采集时间；未提供时为空。
              */
             capturedAt: null | string;
-            /** @description 本条回答保存的采集模式（api、scraped 或 app），与列表行取值一致；没有保存时为 unknown。渠道不能只由它判断，见 CollectionChannel MonitoringAnswerDetailView.Channel。 */
-            captureMode?: null | string;
-            /** @description 采集渠道，由 Provider 推导（全部接口同一规则）：app_collector 为 app，web_collector（网页端）与 domestic_collector（旧桌面网页）为 web，其余为 api。 */
-            channel?: components["schemas"]["CollectionChannel"];
             /**
              * Format: uuid
              * @description 检测标识。
@@ -40212,20 +39685,21 @@ export interface components {
             citationAttribution?: null | components["schemas"]["CitationAttributionView"];
             /** @description 按原始位置排列的公共引用，保留重复链接。 */
             citations: components["schemas"]["AnalysisCitationView"][];
+            citationSummary?: null | components["schemas"]["CitationSummaryView"];
             /** @description 保存的国家代码；未提供时为空。 */
             country: null | string;
-            /** @description Cloro 采集设备，历史桌面回答为 desktop，安卓移动网页为 android；其他来源为空。 */
-            device?: null | string;
+            /** @description 平台名称。 */
+            displayName: string;
             /**
              * Format: int32
              * @description 保存的采集耗时毫秒数；未提供时为空，零值有效。
              */
             durationMs: null | number | string;
-            /** @description 实际采集引擎。 */
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
-            /** @description 安全的采集错误代码。 */
+            /** @description 对外原因码（NOT_COLLECTED_* 或 PLATFORM_UNAVAILABLE）；没有错误时为空。 */
             errorCode: null | string;
-            /** @description 安全的采集错误说明。 */
+            /** @description 原因说明；没有错误时为空。 */
             errorMessage: null | string;
             /** @description 保存的语言地区；未提供时为空。 */
             locale: null | string;
@@ -40243,6 +39717,8 @@ export interface components {
              * @default true
              */
             modelVersionUnavailable?: boolean;
+            /** @description 平台标识。 */
+            platformKey: string;
             /**
              * Format: uuid
              * @description 历史问题的稳定标识。
@@ -40250,13 +39726,9 @@ export interface components {
             promptId: string;
             /** @description 本次采集保存的完整问题快照。 */
             promptSnapshot: string;
-            /** @description 实际采集来源。 */
-            provider: string;
             /** @description 搜索词可用性：available、empty、not_exposed 或 unknown。 */
             queryAvailability: string;
             reputationSentiment?: null | components["schemas"]["ReputationSentimentView"];
-            /** @description 网页回答的执行方式；未记录时为空。 */
-            requiredWebExecutor?: null | string;
             resultQuality?: null | components["schemas"]["ResultQualityView"];
             /**
              * Format: uuid
@@ -40270,21 +39742,14 @@ export interface components {
              */
             siteId: string;
             /**
-             * @description App 回答里没有可用 URL 的引用来源，按界面上的顺序排列；它们计入新版有来源回答覆盖，且不进入域名和 URL 排名。
-             *     因元数据 16 KB 上限被截断时 app.sourcesWithoutUrlTruncated 为 true。不是 App 回答、或记录尚未到达快照时为空。
+             * @description 没有可用 URL 的引用来源，按界面上的顺序排列；它们计入有来源回答覆盖，且不进入域名和 URL 排名。来源很多时只保留前面若干条。
+             *     没有这类记录、或记录尚未到达快照时为空。
              */
             sourcesWithoutUrl?: null | components["schemas"]["AppSourceWithoutUrlView"][];
             /** @description 真实采集状态，未完成记录不计入共享分析列表。 */
             status: string;
-            /**
-             * Format: int32
-             * @description 国内网页明确公布的来源总数；和返回的链接条数可用于区分部分来源，未公布时为空。
-             */
-            webCitationsTotal?: null | number | string;
             /** @description 来源实际提供的搜索词，不从回答推断。 */
             webQueries: string[];
-            /** @description 安卓浏览器本轮回答的来源读取状态；未记录时为空。 */
-            webSourceStatus?: null | string;
         };
         /** @description 回答详情请求的公开错误信息，不包含内部异常或凭据。 */
         MonitoringAnswerError: {
@@ -40313,31 +39778,17 @@ export interface components {
             visibilityPercentagePointDifference: null | number | string;
         };
         /**
-         * @description 预估的渠道分项。只在草稿含已启用的 App 或网页端单元格时出现，此时 Api、App、Web 三项都返回（草稿没有某个渠道的单元格时，该项各数值为 0、列表为空）；
-         *     两种单元格都没有时响应里没有这个字段，与引入 App 渠道之前完全相同。
-         */
-        MonitoringEstimateChannels: {
-            /** @description API 渠道（每日监控）的部分。 */
-            api: components["schemas"]["ApiChannelEstimate"];
-            /** @description App 渠道（按单元格的采集频率）的部分；草稿没有 App 单元格时 Targets 为 0。 */
-            app: components["schemas"]["AppChannelEstimate"];
-            /** @description 网页端渠道（按单元格的采集频率）的部分；草稿没有网页端单元格时 Targets 为 0。 */
-            web: components["schemas"]["WebChannelEstimate"];
-        };
-        /**
          * @description 监控单元格（品牌 × 模型 × 回答模式）的采集频率；时刻按品牌（团队）时区计算。每天只有一轮监控（每日监控时刻，默认 12:01，可在后台系统设置修改），
-         *     官方接口与手机 App 目标都支持这三种频率，都在这一轮采集；App 周期即相邻两个到期时隙之间（1 / 3 / 7 天）。
+         *     国内与国外平台都支持这三种频率，都在这一轮采集；周期即相邻两次到期之间（1 / 3 / 7 天）。
          *     旧取值 twice_daily（1天2次）与 every_other_day（2天1次）已取消，写入时与其他未知取值一样返回 400。
          *     成员的数值保持取消前的编号（1、2 不再定义），按数字提交的旧值不会被解释成别的频率。
          * @enum {string}
          */
         MonitoringFrequency: "daily" | "every_three_days" | "weekly";
-        /** @description 单个模型的监控卡片。 */
+        /** @description 单个平台的监控卡片；每个平台只有一张。 */
         MonitoringModelView: {
             /** @description 品牌可见率。 */
             brandVisibility: components["schemas"]["MetricRatio"];
-            /** @description 采集模式。 */
-            captureMode: string;
             /** @description 配置入口。 */
             configurationPath: string;
             /**
@@ -40345,11 +39796,11 @@ export interface components {
              * @description 贡献检测数。
              */
             contributionCheckCount: number | string;
-            /** @description 国家。 */
+            /** @description 最近一条回答的国家；没有回答时取监控配置。 */
             country: string;
-            /** @description 显示名称。 */
+            /** @description 平台名称。 */
             displayName: string;
-            /** @description 引擎。 */
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
             /**
              * Format: int64
@@ -40363,9 +39814,9 @@ export interface components {
             lastCapturedAt: null | string;
             /** @description 采集耗时统计。 */
             latency: components["schemas"]["LatencySummary"];
-            /** @description 语言地区。 */
+            /** @description 语言地区，取值同国家。 */
             locale: string;
-            /** @description 实际模型版本。 */
+            /** @description 最近一条回答的模型版本。 */
             modelVersion: null | string;
             /** @description 是否缺少具体版本。 */
             modelVersionUnavailable: boolean;
@@ -40374,11 +39825,11 @@ export interface components {
              * @description 无回答检测数。
              */
             noAnswerChecks: number | string;
-            /** @description Provider。 */
-            provider: string;
+            /** @description 平台标识。 */
+            platformKey: string;
             /**
              * Format: int64
-             * @description Provider 重试数。
+             * @description 失败后重试的次数。
              */
             providerRetries: null | number | string;
             /**
@@ -40480,10 +39931,6 @@ export interface components {
              * @description 采集时间。
              */
             capturedAt: null | string;
-            /** @description 本条回答保存的采集模式（api、scraped 或 app）；没有保存时为 unknown。渠道不能只由它判断，见 CollectionChannel MonitoringRecordView.Channel。 */
-            captureMode?: null | string;
-            /** @description 采集渠道，由 Provider 推导（全部接口同一规则）：app_collector 为 app，web_collector（网页端）与 domestic_collector（旧桌面网页）为 web，其余为 api。 */
-            channel?: components["schemas"]["CollectionChannel"];
             /**
              * Format: uuid
              * @description 检测标识。
@@ -40496,6 +39943,7 @@ export interface components {
              * @description 引用数。
              */
             citationCount: number | string;
+            citationSummary?: null | components["schemas"]["CitationSummaryView"];
             /**
              * Format: int32
              * @description 采集耗时。
@@ -40505,13 +39953,11 @@ export interface components {
             country: string;
             /** @description 详情入口。 */
             detailsPath: string;
-            /** @description Cloro 采集设备，历史桌面回答为 desktop，安卓移动网页为 android；其他来源为空。 */
-            device?: null | string;
-            /** @description 显示名称。 */
+            /** @description 平台名称。 */
             displayName: string;
-            /** @description 引擎。 */
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
-            /** @description 安全的采集错误代码；App 渠道未采集的检测（状态 cancelled）在这里给出未采集原因码。没有错误时为空。 */
+            /** @description 对外原因码（NOT_COLLECTED_* 或 PLATFORM_UNAVAILABLE）；没有错误时为空。 */
             errorCode?: null | string;
             /** @description 语言地区。 */
             locale: string;
@@ -40524,15 +39970,15 @@ export interface components {
             modelVersion: null | string;
             /** @description 是否缺少具体版本。 */
             modelVersionUnavailable: boolean;
+            /** @description 平台标识。 */
+            platformKey: string;
             /** @description Prompt 标识。 */
             promptId: string;
             /** @description Prompt 快照。 */
             promptSnapshot: string;
-            /** @description Provider。 */
-            provider: string;
             /**
              * Format: int64
-             * @description Provider 重试数。
+             * @description 失败后重试的次数。
              */
             providerRetries: null | number | string;
             /** @description 搜索词可用性。 */
@@ -40544,7 +39990,7 @@ export interface components {
         };
         /** @description 每日监控时刻（`HH:mm`）。每天只有一轮监控。 */
         MonitoringRoundTimesPublicView: {
-            /** @description 每日监控时刻：每日监控主计划（官方接口与国外大模型）与 App 计划共用。 */
+            /** @description 每日监控时刻（`HH:mm`，按品牌监控时区），国内与国外平台共用。 */
             mainLocalTime: string;
         };
         /** @description 保存每日监控时刻的结果。 */
@@ -40593,11 +40039,6 @@ export interface components {
             /** @description 可选的修改原因（最多 500 字符），写入后台审计。 */
             reason?: null | string;
         };
-        /**
-         * @description 每日监控时隙的种类（每天只有一轮，两个渠道各一个时隙）。成员的数值保持凌晨 / App 晚间时隙取消前的编号。
-         * @enum {string}
-         */
-        MonitoringSlotKind: "main" | "app";
         /** @description 模型监控摘要。 */
         MonitoringSummaryView: {
             /**
@@ -40631,110 +40072,9 @@ export interface components {
             totalChecks: number | string;
             /**
              * Format: int64
-             * @description Provider 重试总数。
+             * @description 失败后重试的总数。
              */
             totalProviderRetries: null | number | string;
-        };
-        /** @description 预估中的一个已启用监控单元格（模型 × 回答模式）。 */
-        MonitoringTargetCellEstimate: {
-            /** @description 实际回答模式（省略时为 Provider 默认模式）。 */
-            answerMode: components["schemas"]["AnswerMode"];
-            channel?: null | components["schemas"]["CollectionChannel"];
-            /** @description Cloro 采集设备，desktop 表示网页端，android 表示安卓手机移动版网页。其他来源省略。 */
-            device?: null | string;
-            /** @description 模型（引擎）标识。 */
-            engine: string;
-            /** @description 采集频率。 */
-            frequency: components["schemas"]["MonitoringFrequency"];
-            /**
-             * Format: int32
-             * @description 按提问平台范围取交集后，会采集该单元格的启用提问数。App 单元格只数通过进入 App 渠道检查的提问；
-             *                 网页端单元格只数通过同一静态检查的提问（App 的人工排除不作用于网页端）。
-             */
-            promptCount: number | string;
-            /** @description 目标键（含回答模式段；默认模式与旧键一致）。 */
-            targetKey: string;
-            /**
-             * Format: double
-             * @description 每周采集轮数：1天1次 7、3天1次 7/3（约 2.33）、1周1次 1。
-             */
-            weeklyRuns: number | string;
-        };
-        /** @description 品牌监控目标草稿（模型 × 回答模式 × 采集频率）的预估请求；只计算，不保存。 */
-        MonitoringTargetsEstimateRequest: {
-            /**
-             * @description 草稿目标集合，校验规则与保存站点目标（PUT）相同；只有已启用且可参与每日监控的目标计入预估，
-             *                 国内网页采集等不参与每日监控的目标与停用目标被忽略。
-             */
-            targets: components["schemas"]["SiteTargetWrite"][];
-        };
-        /**
-         * @description 品牌监控目标草稿的每周与下一轮检测、积分预估；与每日监控使用同一检测矩阵、提问平台范围交集与积分单价。
-         *     余额不足只体现在 Shortfall，不作为阻断项。
-         */
-        MonitoringTargetsEstimateView: {
-            /**
-             * Format: double
-             * @description 团队当前可用积分。
-             */
-            balance: number | string;
-            /**
-             * @description 阻止保存或采集的原因码：MONITORING_TOO_LARGE（启用单元格超过 20 个、提问超过 200 个或一轮全部单元格到期时超过 1000 次检测）、
-             *                 MONITORING_TARGETS_REQUIRED（没有启用可监控的单元格，或提问平台范围与启用单元格没有交集；草稿启用了 App 或网页端目标且这些渠道会采集到提问时不报告）、
-             *                 ANSWER_MODE_UNSUPPORTED（Provider 当前全局配置无法按该回答模式采集，例如豆包非 messages 模式下的快速回答）。
-             */
-            blockers: string[];
-            /** @description 已启用且可参与每日监控的单元格明细，按目标键排序。 */
-            cells: components["schemas"]["MonitoringTargetCellEstimate"][];
-            channels?: null | components["schemas"]["MonitoringEstimateChannels"];
-            /**
-             * Format: date-time
-             * @description 下一轮时隙的 UTC 时间。
-             */
-            nextSlotAt: string;
-            /**
-             * Format: int64
-             * @description 下一轮时隙（下一个每日监控时刻，品牌时区；默认 12:01，可在后台系统设置修改）按采集频率过滤后的实际检测次数。
-             */
-            nextSlotChecks: number | string;
-            /**
-             * Format: double
-             * @description 下一轮时隙的积分。
-             */
-            nextSlotCredits: number | string;
-            /** @description 下一轮时隙种类：每天只有一轮，固定为 main（每日监控时刻）。 */
-            nextSlotKind: components["schemas"]["MonitoringSlotKind"];
-            /**
-             * Format: int32
-             * @description 品牌当前启用且未归档的提问数。
-             */
-            promptCount: number | string;
-            /**
-             * Format: int32
-             * @description 每日监控每个检测对的采样数。
-             */
-            sampleCount: number | string;
-            /**
-             * Format: double
-             * @description 下一轮的积分差额 max(0, NextSlotCredits − Balance)；只提示，不阻止保存。
-             */
-            shortfall: number | string;
-            /**
-             * Format: double
-             * @description 每次检测的基础积分单价（10）；App 开启深度思考的检测每次另加 5，不体现在这个字段。
-             */
-            unitPrice: number | string;
-            /**
-             * Format: double
-             * @description 每周检测次数：Σ 提问 × 有效单元格 × 采样数 × 每周轮数（3天1次按 7/3，可能带小数；合计保留 2 位小数）。
-             */
-            weeklyChecks: number | string;
-            /**
-             * Format: double
-             * @description 每周积分：WeeklyChecks × 单价；草稿含开启深度思考的 App 单元格时，这些单元格的检测按每次 15 积分计
-             *                 （见 Channels 中 App 的 weeklyCredits）。网页端单元格每次 10 积分。
-             */
-            weeklyCredits: number | string;
         };
         /** @description 任务透视的实时计数：只统计状态仍为 queued / running 的采集轮次下未结束的检测，以及当前生效分析版本的待解析工作。 */
         MonitoringTaskStatusLive: {
@@ -40755,18 +40095,18 @@ export interface components {
             analyzingReputation: number | string;
             /**
              * Format: int64
-             * @description 排队中：未结束且尚未被执行端领取的检测数（API 检测为 pending；App 与国内网页检测的采集任务为待领取或等待重试）。
+             * @description 排队中：未结束且尚未开始执行的检测数，包括等待重试的检测。
              */
             queued: number | string;
             /**
              * Format: int64
-             * @description 执行中：API 检测为 running，或 App 与国内网页检测的采集任务已被领取、正在采集。
+             * @description 执行中：正在采集的检测数。
              */
             running: number | string;
         };
         /**
          * @description 回答记录页「任务透视」：当前品牌采集任务所处阶段的计数。实时三项（排队中、执行中、解析中）只随模型与采集范围筛选变化，
-         *     区间三项（已完成、采集失败、App 未采集）按所选日期范围统计。不使用分析快照，每次请求都读取当时的状态。
+         *     区间三项（已完成、采集失败、未采集）按所选日期范围统计。不使用分析快照，每次请求都读取当时的状态。
          */
         MonitoringTaskStatusView: {
             /** @description 实时三项（排队中 + 执行中 + 解析中）之和是否大于 0；前端据此选择轮询间隔。 */
@@ -40795,7 +40135,7 @@ export interface components {
             failed: number | string;
             /**
              * Format: int64
-             * @description App 未采集：区间内（同上）到截止时间仍未采集、状态为 cancelled 的检测数。
+             * @description 未采集：区间内（同上）到截止时间仍未采集、状态为 cancelled 的检测数。
              */
             notCollected: number | string;
         };
@@ -40886,21 +40226,18 @@ export interface components {
             /** @description 团队名称，1–200 个字符。 */
             name: string;
         };
-        /** @description Overview 页面所需的指标、趋势、引擎分布和质量状态。 */
+        /** @description Overview 页面所需的指标、趋势、引擎分布和质量状态；EngineGroups 按平台拆分，键为平台标识。 */
         OverviewView: {
             engineDistribution: {
                 [key: string]: components["schemas"]["CoreMetrics"];
+            };
+            engineGroups?: null | {
+                [key: string]: components["schemas"]["VoiceProjection"];
             };
             meta: components["schemas"]["AnalyticsMeta"];
             metrics: components["schemas"]["CoreMetrics"];
             ownCitationComparison: components["schemas"]["RatioComparison"];
             shareOfVoiceComparison: components["schemas"]["RatioComparison"];
-            sourceGroups?: null | {
-                [key: string]: components["schemas"]["VoiceProjection"];
-            };
-            sourceTrends?: null | {
-                [key: string]: components["schemas"]["AnalyticsDayPoint"][];
-            };
             trend: components["schemas"]["AnalyticsDayPoint"][];
             visibilityComparison: components["schemas"]["RatioComparison"];
         };
@@ -41356,10 +40693,341 @@ export interface components {
              */
             signupUsed: number | string;
         };
-        /** @description 平台入口请求。 */
+        /** @description 近 7 天的备用补采。 */
+        PlatformBackupMetrics: {
+            /** @description 各原因的任务数，从多到少；数量为 0 的不列。 */
+            reasons: components["schemas"]["PlatformBackupReason"][];
+            /**
+             * Format: double
+             * @description 备用补采占比；没有任务时为空。
+             */
+            share: null | number | string;
+            /**
+             * Format: int64
+             * @description 由备用渠道采集的任务数。
+             */
+            tasks: number | string;
+            /**
+             * Format: int64
+             * @description 该平台按主备设置生成的任务总数。
+             */
+            total: number | string;
+        };
+        /** @description 使用备用渠道的一种原因。 */
+        PlatformBackupReason: {
+            /**
+             * Format: int64
+             * @description 任务数。
+             */
+            count: number | string;
+            /**
+             * @description 原因：primary_unavailable（生成任务时主渠道不可用）、terminal_failure（主渠道明确失败）、citation_unqualified（引用不合格）、
+             *                 retry_paused（重试次数用尽）、switch_due（到切换时刻）或 lease_lost（采集中断）。
+             */
+            reason: string;
+        };
+        /**
+         * @description 某平台的某个渠道不可用的原因；同时有多个时取声明顺序里的第一个。
+         * @enum {string}
+         */
+        PlatformChannelUnavailableReason: "entry_disabled" | "switch_off" | "paused" | "no_account";
+        /** @description 预估中的一个平台。 */
+        PlatformEstimateView: {
+            /** @description 当前是否可用；为 false 时数量与积分都为 0，也不计入合计。 */
+            available: boolean;
+            /**
+             * Format: int64
+             * @description 按当前产能预计每周采不到的检测数，不扣积分；国外平台为 0。
+             */
+            expectedUncollected: number | string;
+            /** @description 草稿的采集频率。 */
+            frequency: components["schemas"]["MonitoringFrequency"];
+            /** @description 分组：国内或国外。 */
+            group: components["schemas"]["PlatformGroup"];
+            /** @description 平台标识。 */
+            platformKey: string;
+            /**
+             * Format: int32
+             * @description 会在该平台采集的提问数。
+             */
+            promptCount: number | string;
+            /**
+             * Format: double
+             * @description 每周检测次数（3天1次按 7/3，保留两位小数）。
+             */
+            weeklyChecks: number | string;
+            /**
+             * Format: double
+             * @description 每周积分。
+             */
+            weeklyCredits: number | string;
+        };
+        /**
+         * @description AI 平台的分组。
+         * @enum {string}
+         */
+        PlatformGroup: "domestic" | "global";
+        /**
+         * @description 国内平台的采集渠道。
+         * @enum {string}
+         */
+        PlatformRouteChannel: "app" | "web";
+        /** @description 一个平台的一个渠道近 7 天的指标，按每次采集尝试计算；不含管理员测试运行。比率为 0–1，没有样本时为空。 */
+        PlatformRouteChannelMetrics: {
+            /**
+             * Format: int64
+             * @description 已有结论的尝试数：采到、失败，或租约到期而没有上报。
+             */
+            attempts: number | string;
+            /**
+             * Format: int64
+             * @description 可用来源不足 80% 的尝试数。
+             */
+            belowMinimum: number | string;
+            /** @description 渠道。 */
+            channel: components["schemas"]["PlatformRouteChannel"];
+            /**
+             * Format: int64
+             * @description 有引用判定的尝试数。
+             */
+            citationJudged: number | string;
+            /**
+             * Format: double
+             * @description 引用合格率 = 合格 ÷ 有引用判定的尝试数。
+             */
+            citationRate: null | number | string;
+            /**
+             * Format: int64
+             * @description 重复发题次数：同一任务在该渠道已发送（含无法确认是否发出）超过一次的部分。
+             */
+            duplicateSends: number | string;
+            /** @description 是否提示引用合格率过低：低于 50%，且至少有 10 次引用判定。 */
+            lowCitationAlert: boolean;
+            /**
+             * Format: int64
+             * @description 没有引用来源的尝试数。
+             */
+            noCitations: number | string;
+            /**
+             * Format: int64
+             * @description 采到并被接受的尝试数。
+             */
+            succeeded: number | string;
+            /**
+             * Format: double
+             * @description 成功率 = 采到 ÷ 已有结论的尝试数。
+             */
+            successRate: null | number | string;
+            /**
+             * Format: int64
+             * @description 采集端没有上报条数的尝试数：只提交了部分来源而没有展示总数的，按提交的条数判定，合格率可能偏高；
+             *                 旧版采集端自行判为不合格且没有给出条数的，分不清是无引用还是不足 80%，只计在这里，不计入前两项。
+             */
+            totalsNotReported: number | string;
+        };
+        /** @description 一个国内平台的一个渠道此刻的状态。 */
+        PlatformRouteChannelView: {
+            /**
+             * Format: int32
+             * @description 已启用的账号数；暂时离线、会自动恢复的也计入，需要人工恢复的和待批准的不计。
+             */
+            accounts: number | string;
+            /** @description 新任务此刻能否使用该渠道；不含租户是否开放 App。 */
+            available: boolean;
+            /** @description 渠道：app 或 web。 */
+            channel: components["schemas"]["PlatformRouteChannel"];
+            /** @description 入口停用的原因码（例如 APP_CONTENT_UNREADABLE）；其他情况为空。 */
+            unavailableDetail: null | string;
+            unavailableReason: null | components["schemas"]["PlatformChannelUnavailableReason"];
+        };
+        /** @description 主备设置的修改人。 */
+        PlatformRouteEditor: {
+            /** @description 显示名，没有显示名时为邮箱；用户已删除时为空。 */
+            name: null | string;
+            /**
+             * Format: uuid
+             * @description 系统管理员用户标识。
+             */
+            userId: string;
+        };
+        /** @description 全部国内平台的主备设置与切换时刻。 */
+        PlatformRouteListView: {
+            /** @description 每个国内平台一项，按平台目录顺序。 */
+            platforms: components["schemas"]["PlatformRouteView"][];
+            /** @description 切换时刻。 */
+            settings: components["schemas"]["PlatformRouteSettingsView"];
+        };
+        /** @description 全部国内平台的观察指标。 */
+        PlatformRouteMetricsView: {
+            /** @description 每个国内平台一项，按平台目录顺序。 */
+            platforms: components["schemas"]["PlatformRoutePlatformMetrics"][];
+            /**
+             * Format: int32
+             * @description 统计天数。
+             */
+            windowDays: number | string;
+        };
+        /** @description 一个平台的观察指标；只供参考，不限制主备设置。 */
+        PlatformRoutePlatformMetrics: {
+            /** @description 备用补采。 */
+            backup: components["schemas"]["PlatformBackupMetrics"];
+            /**
+             * Format: int64
+             * @description 按主渠道当前的产能，切换时刻前约可完成的任务数。
+             */
+            capacityBeforeSwitch: number | string;
+            /** @description 两个渠道的指标，固定为 app、web 两项。 */
+            channels: components["schemas"]["PlatformRouteChannelMetrics"][];
+            /**
+             * Format: int64
+             * @description 单轮最多的任务数：全部正在监控的品牌在同一轮到期时的合计。
+             */
+            maxRoundTasks: number | string;
+            /** @description 平台代码。 */
+            platformKey: string;
+        };
+        /** @description 修改切换时刻。 */
+        PlatformRouteSettingsUpdateRequest: {
+            /**
+             * Format: int32
+             * @description 读取时的版本号；必填。
+             */
+            expectedVersion: number | string;
+            /**
+             * Format: int32
+             * @description 主渠道任务生成后多少小时仍未采到就转备用（1–12 的整数）；必填。
+             */
+            switchAfterHours: number | string;
+        };
+        /** @description 切换时刻的设置，全部国内平台共用。 */
+        PlatformRouteSettingsView: {
+            /**
+             * Format: date-time
+             * @description 这一版的写入时间（UTC）；初始设置为 2000-01-01。
+             */
+            changedAt: string;
+            changedBy: null | components["schemas"]["PlatformRouteEditor"];
+            /**
+             * Format: int32
+             * @description 主渠道任务生成后多少小时仍未采到就转备用（1–12）。
+             */
+            switchAfterHours: number | string;
+            /**
+             * Format: int32
+             * @description 当前版本号；修改时作为 expectedVersion 提交。
+             */
+            version: number | string;
+        };
+        /** @description 修改一个平台的主备设置。 */
+        PlatformRouteUpdateRequest: {
+            backupChannel: null | components["schemas"]["PlatformRouteChannel"];
+            /**
+             * Format: int32
+             * @description 读取时的版本号；必填。
+             */
+            expectedVersion: number | string;
+            /** @description 主渠道；必填。 */
+            primaryChannel: components["schemas"]["PlatformRouteChannel"];
+            /** @description 是否标记为试运行；必填。 */
+            trial: boolean;
+        };
+        /** @description 一个国内平台当前的主备设置，以及两个渠道此刻的状态。 */
+        PlatformRouteView: {
+            backupChannel: null | components["schemas"]["PlatformRouteChannel"];
+            /**
+             * Format: date-time
+             * @description 这一版的写入时间（UTC）；初始设置为 2000-01-01。
+             */
+            changedAt: string;
+            changedBy: null | components["schemas"]["PlatformRouteEditor"];
+            /** @description 两个渠道的状态，固定为 app、web 两项。 */
+            channels: components["schemas"]["PlatformRouteChannelView"][];
+            /** @description 平台中文名。 */
+            displayName: string;
+            /** @description 平台代码，例如 doubao。 */
+            platformKey: string;
+            /** @description 主渠道。 */
+            primaryChannel: components["schemas"]["PlatformRouteChannel"];
+            /** @description 是否试运行；只作标记，不影响采集。 */
+            trial: boolean;
+            /**
+             * Format: int32
+             * @description 当前版本号；修改时作为 expectedVersion 提交。
+             */
+            version: number | string;
+        };
+        /** @description 采集计划的选择：提问 × 平台。 */
+        PlatformScheduleSelection: {
+            /** @description 要采集的平台标识，例如 doubao、chatgpt；每日监控计划里各提问的平台范围可能更小。 */
+            platformKeys: string[];
+            /** @description 要采集的提问标识。 */
+            promptIds: string[];
+            /**
+             * Format: int32
+             * @description 每条提问在每个平台上的独立样本数。
+             * @default 1
+             */
+            sampleCount?: number | string;
+        };
+        /** @description 采集计划的公开视图；每个品牌的每日监控合成一条，含国内与国外平台。 */
+        PlatformScheduleView: {
+            /** @description 每日 daily 或每周 weekly。 */
+            cadence: string;
+            /**
+             * Format: date-time
+             * @description 创建的 UTC 时间。
+             */
+            createdAt: string;
+            /**
+             * Format: int32
+             * @description 每周计划的星期，星期日为 0。
+             */
+            dayOfWeek: null | number | string;
+            /** @description 是否启用。 */
+            enabled: boolean;
+            /**
+             * Format: uuid
+             * @description 计划标识，修改与启停使用它。
+             */
+            id: string;
+            /** @description 计划的当地时刻，格式 HH:mm。 */
+            localTime: string;
+            /**
+             * Format: int32
+             * @description 因停机而跳过的累计时隙数。
+             */
+            missedSlots: number | string;
+            /** @description 计划名称；系统维护的计划为「每日监控」。 */
+            name: string;
+            /**
+             * Format: date-time
+             * @description 下次执行的 UTC 时间。
+             */
+            nextSlotAt: null | string;
+            /** @description 采集选择。 */
+            selection: components["schemas"]["PlatformScheduleSelection"];
+            /**
+             * Format: uuid
+             * @description 所属站点。
+             */
+            siteId: string;
+            /** @description IANA 时区标识。 */
+            timeZone: string;
+            /**
+             * Format: date-time
+             * @description 更新的 UTC 时间。
+             */
+            updatedAt: string;
+            /**
+             * Format: int32
+             * @description 配置版本，PATCH 时用作预期版本。
+             */
+            version: number | string;
+        };
+        /** @description 平台入口请求，只供系统管理员测试。 */
         PlatformSelectionRequest: {
             /**
-             * @description 采集渠道。
+             * @description 入口类型。
              * @default consumer_web
              */
             channel?: string;
@@ -41372,6 +41040,65 @@ export interface components {
             language?: string;
             /** @description 国内平台代码。 */
             platformCode: string;
+        };
+        /** @description 品牌监控配置草稿的预估请求；只计算，不保存。 */
+        PlatformsEstimateRequest: {
+            /** @description 草稿，规则同保存；暂不可用的平台不报错，也不计入。 */
+            platforms: components["schemas"]["SitePlatformWrite"][];
+        };
+        /** @description 品牌监控配置草稿的预估，合计含国内与国外平台；余额不足只体现在 Shortfall，不作为阻断项。 */
+        PlatformsEstimateView: {
+            /**
+             * Format: double
+             * @description 团队当前可用积分。
+             */
+            balance: number | string;
+            /** @description 阻止保存的原因码：MONITORING_TARGETS_REQUIRED（没有启用任何平台）、MONITORING_TOO_LARGE（提问或一轮的检测超过上限）。 */
+            blockers: string[];
+            /** @description 因提问规则或人工排除而不采集国内平台的提问。 */
+            excludedPrompts: components["schemas"]["ExcludedPromptsView"];
+            /**
+             * Format: date-time
+             * @description 下一个每日监控时刻（UTC）；没有会采集的平台时为空。
+             */
+            nextSlotAt: null | string;
+            /**
+             * Format: int64
+             * @description 下一轮按采集频率到期的检测次数。
+             */
+            nextSlotChecks: number | string;
+            /**
+             * Format: double
+             * @description 下一轮的积分。
+             */
+            nextSlotCredits: number | string;
+            /** @description 草稿中已启用的平台，按目录顺序排列。 */
+            platforms: components["schemas"]["PlatformEstimateView"][];
+            /**
+             * Format: int32
+             * @description 品牌当前启用且未归档的提问数。
+             */
+            promptCount: number | string;
+            /**
+             * Format: int32
+             * @description 因各自的采集范围而少采至少一个已选平台的提问数。
+             */
+            scopeLimitedPrompts: number | string;
+            /**
+             * Format: double
+             * @description max(0, NextSlotCredits − Balance)；只提示，不阻止保存。
+             */
+            shortfall: number | string;
+            /**
+             * Format: double
+             * @description 每周检测次数。
+             */
+            weeklyChecks: number | string;
+            /**
+             * Format: double
+             * @description 每周积分。
+             */
+            weeklyCredits: number | string;
         };
         ProblemDetails: {
             detail?: null | string;
@@ -41491,145 +41218,54 @@ export interface components {
         };
         /** @description 批量创建监测问题的请求体（POST /sites/{siteId}/prompts/batch，幂等键放在 Idempotency-Key 请求头）。 */
         PromptBatchCreateRequest: {
+            /** @description 本次新建问题统一使用的 AI 平台范围（平台标识）；省略表示全部平台（all），规则同 PromptWrite.PlatformKeys。 */
+            platformKeys?: null | string[];
             /** @description 1–200 行待创建的问题。 */
             rows: components["schemas"]["PromptImportRow"][];
-            /** @description 本次新建问题统一使用的 AI 平台范围；省略表示全部平台（all），非空时规则同 PromptWrite.TargetKeys。 */
-            targetKeys?: null | string[];
         };
-        /** @description Prompt 已入库引用域名及对应引用和 Check 数。 */
-        PromptCitationDomainSummaryView: {
-            /**
-             * Format: int64
-             * @description 有该域名引用的不同 Check 数。
-             */
-            checkCount: number | string;
-            /**
-             * Format: int64
-             * @description 引用条数。
-             */
-            citationCount: number | string;
-            /** @description 引用域名。 */
-            domain: string;
-        };
-        /** @description 品牌与一个竞品在同一来源、同一有效 Check 集合中的提及差距。 */
-        PromptCompetitorGapView: {
-            /**
-             * Format: int64
-             * @description 品牌被提及的 Check 数。
-             */
-            brandMentions: number | string;
-            /** @description 品牌在有效 Check 中的提及率。 */
-            brandRate: components["schemas"]["MetricRatio"];
-            /**
-             * Format: int64
-             * @description 竞品被提及的 Check 数。
-             */
-            competitorMentions: number | string;
-            /** @description 竞品在有效 Check 中的提及率。 */
-            competitorRate: components["schemas"]["MetricRatio"];
-            /**
-             * Format: int64
-             * @description 品牌减竞品的提及 Check 数。
-             */
-            mentionDifference: number | string;
-            /** @description 竞品名称。 */
-            name: string;
-            /**
-             * Format: double
-             * @description 品牌减竞品的提及率百分点。
-             */
-            percentagePointDifference: null | number | string;
-            /**
-             * Format: uuid
-             * @description 竞品主体标识。
-             */
-            subjectId: string;
-        };
-        /** @description 按统一快照聚合的 Prompt 版本、引擎、趋势、运行及证据摘要。 */
+        /** @description 按统一快照聚合的 Prompt 版本、平台表现、趋势与运行摘要。 */
         PromptDetailView: {
             /** @description 复用当前筛选和快照令牌的跨 Run Check 历史入口。 */
             checkHistoryPath: string;
-            /** @description 逐来源的品牌与竞品提及差距。 */
-            competitorGapsBySource: {
-                [key: string]: components["schemas"]["PromptCompetitorGapView"][];
+            /** @description 按平台拆分的指标与主体声量，键为平台标识。 */
+            engineGroups: {
+                [key: string]: components["schemas"]["VoiceProjection"];
             };
-            /** @description 逐来源、逐引擎的指标。 */
+            /** @description 逐平台的指标，按目录顺序排列。 */
             enginePerformance: components["schemas"]["PromptEnginePerformanceView"][];
-            /** @description 逐来源的真实搜索词和引用摘要。 */
-            evidenceBySource: components["schemas"]["PromptEvidenceSummaryView"][];
-            /** @description 是否还有未列出的 Run 来源切片。 */
+            /** @description 是否还有未列出的摘要。 */
             hasMoreRuns: boolean;
             /** @description 统一筛选、发布版本和数据水位。 */
             meta: components["schemas"]["AnalyticsMeta"];
-            /** @description 单一来源的指标；跨来源时为空指标。 */
+            /** @description 全部平台合并的指标。 */
             metrics: components["schemas"]["CoreMetrics"];
             /**
              * Format: uuid
              * @description Prompt 稳定标识。
              */
             promptId: string;
-            /** @description 最近二十个 Run 来源切片。 */
+            /** @description 最近二十条「Run × 平台」摘要。 */
             recentRuns: components["schemas"]["PromptRunHistoryView"][];
             /**
              * Format: int64
              * @description 筛选范围内的不同 Run 总数。
              */
             runCount: number | string;
-            /** @description 按 Provider、采集模式及证据类别拆分的指标。 */
-            sourceGroups: {
-                [key: string]: components["schemas"]["VoiceProjection"];
-            };
-            /** @description 逐来源的每日实际观测趋势。 */
-            sourceTrends: {
-                [key: string]: components["schemas"]["AnalyticsDayPoint"][];
-            };
-            /** @description 单一来源的每日实际观测趋势。 */
+            /** @description 每日实际观测趋势。 */
             trend: components["schemas"]["AnalyticsDayPoint"][];
             /** @description 快照创建前的全部不可变历史版本。 */
             versions: components["schemas"]["PromptVersionHistoryView"][];
         };
-        /** @description 同一来源及引擎的 Prompt Check 指标。 */
+        /** @description 同一平台的 Prompt Check 指标。 */
         PromptEnginePerformanceView: {
-            /** @description 回答引擎。 */
+            /** @description 平台名称。 */
+            displayName: string;
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
-            /** @description 该组 Check 的指标。 */
+            /** @description 该平台 Check 的指标。 */
             metrics: components["schemas"]["CoreMetrics"];
-            /** @description Provider、采集模式和证据类别。 */
-            source: string;
-        };
-        /** @description 一个来源下的搜索词与已入库引用摘要，完整证据可进入 Check 历史。 */
-        PromptEvidenceSummaryView: {
-            /**
-             * Format: int64
-             * @description 有已入库引用的 Check 数。
-             */
-            checksWithCitations: number | string;
-            /**
-             * Format: int64
-             * @description 有实际搜索词的 Check 数。
-             */
-            checksWithSearchQueries: number | string;
-            /**
-             * Format: int64
-             * @description 已入库引用总条数。
-             */
-            citationCount: number | string;
-            /** @description 最多二十个高频引用域名。 */
-            citationDomains: components["schemas"]["PromptCitationDomainSummaryView"][];
-            /**
-             * Format: int64
-             * @description 不同引用域名总数。
-             */
-            distinctCitationDomains: number | string;
-            /**
-             * Format: int64
-             * @description 不同原始搜索词总数。
-             */
-            distinctSearchQueries: number | string;
-            /** @description 最多二十条高频原始搜索词。 */
-            searchQueries: components["schemas"]["PromptSearchQuerySummaryView"][];
-            /** @description Provider、采集模式和证据类别。 */
-            source: string;
+            /** @description 平台标识。 */
+            platformKey: string;
         };
         /** @description Prompt 分组中的提问数量摘要。 */
         PromptGroupCounts: {
@@ -41803,7 +41439,7 @@ export interface components {
              * @description 其中提及本品牌的回答数。
              */
             mentionedCount: number | string;
-            /** @description 平台身份键。 */
+            /** @description 平台标识。 */
             platformKey: string;
             /**
              * Format: double
@@ -41851,18 +41487,14 @@ export interface components {
         };
         /** @description 矩阵的一列平台。 */
         PromptMatrixPlatform: {
-            /** @description 回答保存的采集模式。 */
-            captureMode: string;
-            /** @description 采集渠道，由 Provider 推导：app_collector 为 app，web_collector（网页端）与 domestic_collector（旧桌面网页）为 web，其余为 api。 */
-            channel?: components["schemas"]["CollectionChannel"];
-            /** @description 是否为品牌当前启用的监控目标；为 false 时只是范围内有历史回答。 */
+            /** @description 品牌当前是否启用该平台；为 false 时只是范围内有历史回答。 */
             configured: boolean;
-            /** @description 回答引擎。 */
+            /** @description 平台名称。 */
+            displayName: string;
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
-            /** @description 平台身份键 provider|engine|captureMode，与单元格的 PlatformKey 对应。 */
-            key: string;
-            /** @description 接入方。 */
-            provider: string;
+            /** @description 平台标识，与单元格的 PlatformKey 对应。 */
+            platformKey: string;
         };
         /** @description 矩阵的一行监测问题。 */
         PromptMatrixRow: {
@@ -41900,13 +41532,13 @@ export interface components {
             firstPositionRate: components["schemas"]["MetricRatio"];
         };
         /**
-         * @description 可见度分析的「监测问题 × 平台」矩阵：同一分析快照下，每个监测问题在每个平台（Provider + 引擎 + 采集模式）上的曝光分与排名。
+         * @description 可见度分析的「监测问题 × 平台」矩阵：同一分析快照下，每个监测问题在每个平台上的曝光分与排名。
          *     单元格取值是所选时间范围内单条回答指标（与回答记录列表行同一口径）的平均值，并附逐日的代表回答，用于跳转到回答记录。
          */
         PromptMatrixView: {
             /** @description 统一快照元数据。 */
             meta: components["schemas"]["AnalyticsMeta"];
-            /** @description 矩阵列：品牌当前监控目标与范围内有回答的平台的并集，按渠道（App、网页、API）再按引擎排序。 */
+            /** @description 矩阵列：品牌当前启用的平台与范围内有回答的平台的并集，每个平台一列，按目录顺序排列；目录中没有的历史平台按平台标识排在最后。 */
             platforms: components["schemas"]["PromptMatrixPlatform"][];
             /** @description 矩阵行：范围内有回答或正在采集的监测问题，按提问分组（「用户提问」页顺序，「未分组」在最后）再按问题正文排序。 */
             rows: components["schemas"]["PromptMatrixRow"][];
@@ -41962,7 +41594,7 @@ export interface components {
             status: string;
             /**
              * Format: int32
-             * @description 本轮目标模型数。
+             * @description 本轮目标平台数。
              */
             targetCount: number | string;
             /**
@@ -41975,16 +41607,20 @@ export interface components {
         PromptMonitoringEstimateRequest: {
             /**
              * Format: int32
+             * @description 新增问题中不能在国内平台采集的条数（0 到 newPromptCount，否则返回 400 INVALID_ESTIMATE）；省略为 0。
+             *                 国内平台按扣除后的条数计算，国外平台按全部计算。
+             * @default 0
+             */
+            domesticIneligibleCount?: number | string;
+            /**
+             * Format: int32
              * @description 本次准备新增的启用问题数，范围 0–200。
              */
             newPromptCount: number | string;
-            /**
-             * @description 新增问题使用的 AI 平台范围（采集目标键）；省略表示全部平台（all），非空时须为品牌当前启用且可监控的 1–20 个不重复目标键。
-             *                 已开放 App 渠道的团队还可以带上该品牌已启用的 App 目标键；它们不计入本预估的任何检测数。
-             */
-            targetKeys?: null | string[];
+            /** @description 新增问题使用的 AI 平台范围（平台标识）；省略表示全部平台（all），空数组表示没有选择平台，非空时须为品牌已启用的平台。 */
+            platformKeys?: null | string[];
         };
-        /** @description 新增监测问题的每轮检测与积分预估；计算与每日监控预留使用同一检测矩阵。余额不足只体现在 Shortfall，不作为阻断项。 */
+        /** @description 新增监测问题的每轮检测与积分预估；计算与每日监控预留使用同一口径，含国内与国外平台，暂不可用的平台不计入。余额不足只体现在 Shortfall，不作为阻断项。 */
         PromptMonitoringEstimateView: {
             /**
              * Format: int64
@@ -42003,7 +41639,7 @@ export interface components {
             availableCredits: number | string;
             /**
              * @description 阻止创建的原因码：MONITORING_TOO_LARGE（每品牌超过 200 个问题、每轮超过 1000 次检测或超过 20 个目标）、
-             *                 PLAN_LIMIT_EXCEEDED（超出套餐提问额度）、MONITORING_TARGETS_REQUIRED（没有可用于每日监控的平台；品牌没有 API 目标但已启用 App 目标时不报告）。
+             *                 PLAN_LIMIT_EXCEEDED（超出套餐提问额度）、MONITORING_TARGETS_REQUIRED（品牌没有启用任何平台，或没有选择平台；平台暂不可用或提问不能采集时不报告）。
              */
             blockers: string[];
             /**
@@ -42021,6 +41657,12 @@ export interface components {
              * @description 品牌当前启用且未归档的问题数。
              */
             currentPromptCount: number | string;
+            /**
+             * Format: int32
+             * @description 请求中的 domesticIneligibleCount。
+             * @default 0
+             */
+            domesticIneligibleCount: number | string;
             /**
              * Format: int32
              * @description 每日监控每个检测对的采样数。
@@ -42047,15 +41689,14 @@ export interface components {
              */
             unitPrice: number | string;
         };
-        /** @description 所选问题的每日监控状态；任务状态由真实采集运行提供。 */
+        /** @description 品牌的每日监控状态，含国内与国外平台；任务状态由真实采集运行提供。 */
         PromptMonitoringView: {
-            appSchedule?: null | components["schemas"]["CollectionScheduleView"];
             billing?: null | components["schemas"]["PromptMonitoringBillingView"];
-            /** @description 每日监控计划（Schedule）覆盖的问题标识；没有每日监控计划时为空列表。 */
+            instantCollection?: null | components["schemas"]["InstantCollectionView"];
+            /** @description 每日监控覆盖的问题标识；尚未启动时为空列表。 */
             promptIds: string[];
             run: null | components["schemas"]["VisibilityRunSummary"];
-            schedule: null | components["schemas"]["CollectionScheduleView"];
-            webSchedule?: null | components["schemas"]["CollectionScheduleView"];
+            schedule: null | components["schemas"]["PlatformScheduleView"];
         };
         /** @description Prompt 局部更新；省略字段保留当前版本。 */
         PromptPatch: {
@@ -42089,17 +41730,17 @@ export interface components {
             groupId?: null | string;
             /** @description 可选语言标识。 */
             locale?: null | string;
-            /** @description 为 true 时恢复为全部平台（all），是空数组 TargetKeys 的显式写法；不能与非空 TargetKeys 同时指定。 */
+            /**
+             * @description 可选的 AI 平台范围（平台标识）。省略表示保持不变；非空表示改为只在这些平台监测（custom，规则同创建）；
+             *                 空数组表示恢复为全部平台（all）。平台范围变化只递增 configVersion，不产生新的提问版本。
+             */
+            platformKeys?: null | string[];
+            /** @description 为 true 时恢复为全部平台（all），是空数组 PlatformKeys 的显式写法；不能与非空 PlatformKeys 同时指定。 */
             resetTargetScope?: null | boolean;
             /** @description 可选完整标签集合。 */
             tagIds?: null | string[];
-            /**
-             * @description 可选的 AI 平台范围。省略表示保持不变；非空表示改为只在这些平台监测（custom，规则同创建）；
-             *                 空数组表示恢复为全部平台（all）。平台范围变化只递增 configVersion，不产生新的提问版本。
-             */
-            targetKeys?: null | string[];
         };
-        /** @description Prompt 的单个版本在单一来源（provider|captureMode|evidenceClass）下、筛选窗口内的表现；同一 Prompt 跨版本或来源返回多行，汇总时按分子与分母分别相加。 */
+        /** @description Prompt 的单个版本在单个平台（PlatformKey）上、筛选窗口内的表现；同一 Prompt 跨版本或平台返回多行，汇总时按分子与分母分别相加。 */
         PromptPerformanceView: {
             anyCompetitorMentionRate: components["schemas"]["MetricRatio"];
             /** Format: int64 */
@@ -42113,40 +41754,30 @@ export interface components {
             /** Format: int64 */
             missingSnapshotChecks: number | string;
             ownCitationRate: components["schemas"]["MetricRatio"];
+            platformKey: string;
             /** Format: uuid */
             promptId: string;
             promptSnapshot: null | string;
             /** Format: uuid */
-            promptVersionId?: null | string;
-            source?: null | string;
+            promptVersionId: null | string;
             visibility: components["schemas"]["MetricRatio"];
         };
-        /** @description Prompt 在一次 Run 中的 Check 摘要。 */
+        /** @description Prompt 在一次 Run 中单个平台的 Check 摘要。 */
         PromptRunHistoryView: {
             /**
              * Format: date-time
              * @description 最后一次实际采集时间。
              */
             lastCapturedAt: null | string;
-            /** @description 该 Run 的指标。 */
+            /** @description 该 Run 在该平台的指标。 */
             metrics: components["schemas"]["CoreMetrics"];
+            /** @description 平台标识。 */
+            platformKey: string;
             /**
              * Format: uuid
              * @description 运行标识。
              */
             runId: string;
-            /** @description Provider、采集模式和证据类别。 */
-            source: string;
-        };
-        /** @description Provider 返回的原始搜索词及覆盖 Check 数。 */
-        PromptSearchQuerySummaryView: {
-            /**
-             * Format: int64
-             * @description 返回此搜索词的不同 Check 数。
-             */
-            checkCount: number | string;
-            /** @description 原始搜索词。 */
-            query: string;
         };
         /** @description 品牌 Prompt 的权威数量摘要，不受列表分页和筛选影响。 */
         PromptSummaryView: {
@@ -42206,7 +41837,6 @@ export interface components {
         };
         /** @description Prompt 当前版本及标签。 */
         PromptView: {
-            appEligibility?: null | components["schemas"]["AppPromptEligibility"];
             /**
              * Format: date-time
              * @description 归档 UTC 时间。
@@ -42231,6 +41861,7 @@ export interface components {
             createdAt: string;
             /** @description 创建来源：manual、ai_recommend、keyword_expand 或 batch_import；历史提问为空。 */
             creationSource?: null | string;
+            domesticEligibility?: null | components["schemas"]["DomesticPromptEligibility"];
             /** @description 是否进入新采集。 */
             enabled: boolean;
             /**
@@ -42241,6 +41872,8 @@ export interface components {
             instantCollection?: null | components["schemas"]["InstantCollectionView"];
             /** @description 语言标识。 */
             locale: string;
+            /** @description targetScope 为 custom 时选中的平台标识，按目录顺序排列；空数组表示当前没有可用平台，不等于全部。all 时为空。 */
+            platformKeys?: null | string[];
             /**
              * Format: uuid
              * @description Prompt 稳定标识。
@@ -42248,10 +41881,8 @@ export interface components {
             promptId: string;
             /** @description 当前版本标签。 */
             tags: components["schemas"]["TagView"][];
-            /** @description custom 时选中的采集目标键（按序数排序）；all 时为空。实际监测平台为它与品牌当前启用平台的交集。 */
-            targetKeys?: null | string[];
             /**
-             * @description AI 平台范围：all 表示品牌启用的全部可监控平台；custom 表示只在 TargetKeys 所列平台监测。
+             * @description AI 平台范围：all 表示品牌启用的全部可监控平台；custom 表示只在 PlatformKeys 所列平台监测。
              * @default all
              */
             targetScope?: string;
@@ -42289,15 +41920,56 @@ export interface components {
              * @default en-US
              */
             locale?: string;
+            /**
+             * @description 可选的 AI 平台范围（平台标识，例如 doubao、chatgpt）。省略或包含全部已启用平台表示全部平台（all，以后新启用的平台自动包含）；
+             *                 其余表示只在这些平台监测（custom），须为品牌已启用的平台（可以包含已启用但暂不可用的平台），否则返回 400 PROMPT_TARGET_INVALID；套餐不含的平台返回 400 PLAN_MODEL_NOT_INCLUDED。
+             */
+            platformKeys?: null | string[];
             /** @description 关联标签标识。 */
             tagIds?: null | string[];
+        };
+        /** @description 快照冻结的筛选条件（对外）：同一平台的回答一律合并统计。 */
+        PublicAnalyticsFilter: {
+            /** @description 聚合模式：observed 或 latest_observation。 */
+            aggregationMode: string;
+            /** @description 品牌词分类筛选。 */
+            brandedStatus: null | string;
+            /** @description 国家筛选。 */
+            countries: string[];
+            /** @description 平台筛选；为空表示不限。 */
+            engines: string[];
+            /** @description 指标不计入的平台；没有时不返回。 */
+            excludedEngines?: null | string[];
             /**
-             * @description 可选的 AI 平台范围（采集目标键 targetKey）。省略表示全部平台（all）；非空表示只在这些平台监测（custom），
-             *                 须为 1–20 个不重复、品牌当前启用且可参与每日监控的目标键，否则返回 400 PROMPT_TARGET_INVALID；空数组无效。
-             *                 已开放 App 渠道的团队还可以加入该品牌已启用的 App 目标键（每个平台一个，不占这 20 个）；App 目标键只决定该提问是否进入 App 渠道，
-             *                 不参与每日监控的检测与计费，范围里只有 App 目标键的提问没有每日监控检测。
+             * Format: date-time
+             * @description 时间窗口起点（含，UTC）。
              */
-            targetKeys?: null | string[];
+            from: string;
+            /** @description 语言筛选。 */
+            locales: string[];
+            /** @description 模型版本筛选。 */
+            modelVersions: string[];
+            /** @description 是否只看缺少模型版本的回答。 */
+            modelVersionUnavailable: null | boolean;
+            /** @description 提问筛选。 */
+            promptIds: string[];
+            /** @description 提问版本筛选。 */
+            promptVersionIds: string[];
+            /** @description 采集状态筛选。 */
+            statuses: string[];
+            /** @description 主体筛选。 */
+            subjectIds: string[];
+            /** @description 标签匹配模式：any 或 all。 */
+            tagMode: string;
+            /** @description 标签筛选。 */
+            tags: string[];
+            /** @description 按日聚合使用的 IANA 时区。 */
+            timeZone: string;
+            /**
+             * Format: date-time
+             * @description 时间窗口终点（不含，UTC）。
+             */
+            to: string;
         };
         /** @description 一张公开榜单的定义。 */
         PublicRanking: {
@@ -43210,14 +42882,14 @@ export interface components {
         ReputationHealthLevel: "excellent" | "good" | "fair" | "risk" | "high_risk";
         /** @description 问题 × 平台热力图；列集合与顺序与 platforms 完全一致，行与 questions 顺序一致。 */
         ReputationHeatmap: {
-            /** @description 列的平台身份键，与 platforms[].platformKey 相同且同序。 */
+            /** @description 列的平台标识，与 platforms[].platformKey 相同且同序。 */
             columns: string[];
             /** @description 每个有判定样本的监测问题一行。 */
             rows: components["schemas"]["ReputationHeatmapRow"][];
         };
         /** @description 问题 × 平台热力图单元格；分值为该组合下所有已判定回答合并计算的健康度，不是每日值的平均。 */
         ReputationHeatmapCell: {
-            /** @description 列的平台身份键。 */
+            /** @description 列的平台标识。 */
             platformKey: string;
             /** @description 该组合的口碑计数与健康度。 */
             score: components["schemas"]["ReputationScore"];
@@ -43348,8 +43020,8 @@ export interface components {
              * @description 快照过期时间（UTC）。
              */
             expiresAt: string;
-            /** @description 冻结到快照的统一筛选条件。 */
-            filters: components["schemas"]["AnalyticsFilter"];
+            /** @description 快照冻结的筛选条件。 */
+            filters: components["schemas"]["PublicAnalyticsFilter"];
             /** @description 健康度口径版本，当前为 reputation-health-v1。 */
             healthVersion: string;
             /** @description 窗口包含快照当地今天，采集与分析可能仍在进行。 */
@@ -43412,18 +43084,16 @@ export interface components {
         };
         /** @description 单个平台的逐日口碑序列（趋势大图中的平台分线）。 */
         ReputationPlatformTrend: {
-            /** @description 平台身份键 provider|engine|captureMode。 */
+            /** @description 平台标识。 */
             platformKey: string;
             /** @description 与整体趋势相同日期集合的逐日点。 */
             points: components["schemas"]["ReputationTrendPoint"][];
         };
-        /** @description 有数据平台的口碑卡片；平台身份 = provider + engine + captureMode，同一引擎的网页与 APP 分别聚合。 */
+        /** @description 有数据平台的口碑卡片；每个平台一项，合并该平台的全部回答。 */
         ReputationPlatformView: {
-            /** @description 采集模式：scraped 页面抓取、api 官方接口。 */
-            captureMode: string;
-            /** @description 显示名称，与模型监控卡片 displayName 同一函数生成。 */
+            /** @description 平台名称。 */
             displayName: string;
-            /** @description 回答引擎。 */
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
             /**
              * Format: double
@@ -43434,25 +43104,19 @@ export interface components {
             isBest: boolean;
             /** @description 是否为健康度最低的平台；规则同 IsBest。 */
             isWorst: boolean;
-            /** @description 平台身份键 provider|engine|captureMode，热力图列与此一致。 */
+            /** @description 平台标识，热力图列与此一致。 */
             platformKey: string;
-            /** @description 采集来源。 */
-            provider: string;
             /** @description 该平台的口碑计数与健康度（与 KPI 同一 0–100 公式）。 */
             score: components["schemas"]["ReputationScore"];
         };
         /** @description 当前筛选下没有判定样本的平台（折叠展示，不以 0 分卡片出现）。 */
         ReputationPlatformWithoutData: {
-            /** @description 采集模式。 */
-            captureMode: string;
-            /** @description 显示名称，与模型监控卡片 displayName 同一函数生成。 */
+            /** @description 平台名称。 */
             displayName: string;
-            /** @description 回答引擎。 */
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
-            /** @description 平台身份键 provider|engine|captureMode。 */
+            /** @description 平台标识。 */
             platformKey: string;
-            /** @description 采集来源。 */
-            provider: string;
             /** @description 无数据原因：NO_ANSWERS 窗口内没有有效回答；NO_MENTIONS 有效回答均未提及本品牌；NOT_CLASSIFIED 已提及但全部未判定。 */
             reason: string;
         };
@@ -43962,98 +43626,84 @@ export interface components {
              */
             tenantId: string;
         };
-        /** @description 一份分母支撑卡片、环图、趋势和全榜的声量页面。 */
+        /** @description 一份分母支撑卡片、环图、趋势和全榜的声量页面；EngineGroups 按平台拆分，键为平台标识。 */
         ShareOfVoiceView: {
+            engineGroups?: null | {
+                [key: string]: components["schemas"]["VoiceProjection"];
+            };
             entries: components["schemas"]["SubjectShareEntry"][];
             meta: components["schemas"]["AnalyticsMeta"];
             metrics: components["schemas"]["CoreMetrics"];
             observedWindowTotals: components["schemas"]["CoreMetrics"];
             others: components["schemas"]["MetricRatio"];
-            sourceGroups?: null | {
-                [key: string]: components["schemas"]["VoiceProjection"];
-            };
-            sourceTrends?: null | {
-                [key: string]: components["schemas"]["AnalyticsDayPoint"][];
-            };
             topEntries: components["schemas"]["SubjectShareEntry"][];
             trend: components["schemas"]["AnalyticsDayPoint"][];
         };
-        /**
-         * @description 站点目标替换范围。
-         * @enum {string}
-         */
-        SiteTargetsScope: "all" | "monitoring";
-        /** @description 站点目标集合及配置版本。 */
-        SiteTargetsView: {
+        /** @description 品牌的监控配置：每个平台一项。 */
+        SitePlatformsView: {
             /**
              * Format: uint32
-             * @description 目标配置版本。
+             * @description 配置版本，保存时作为 expectedVersion。
              */
             configVersion: number | string;
-            /**
-             * @description 品牌监控配置是否跟随团队默认监控配置：true = 跟随（团队默认配置变更时自动同步可监控目标），
-             *                 false = 单独配置（保存品牌目标后即为单独配置，可通过 POST /sites/{siteId}/targets/follow-default 恢复跟随）。迁移 048 未部署时恒为 false。
-             * @default false
-             */
-            followsTeamDefault?: boolean;
-            /** @description 目标列表。 */
-            items: components["schemas"]["CollectionTargetView"][];
+            /** @description 是否跟随团队默认监控配置；保存品牌配置后变为 false。 */
+            followsTeamDefault: boolean;
+            instantCollection?: null | components["schemas"]["InstantCollectionView"];
+            /** @description 目录中的全部平台，按目录顺序排列；已启用但不在目录中的平台排在最后，available 为 false。 */
+            platforms: components["schemas"]["SitePlatformView"][];
         };
-        /** @description 替换站点目标集合时携带当前版本。 */
-        SiteTargetsWrite: {
+        /** @description 整组替换品牌的监控配置。 */
+        SitePlatformsWrite: {
             /**
              * Format: uint32
-             * @description 必填的当前目标配置版本；不一致返回 409 CONFIG_VERSION_CONFLICT。
+             * @description 当前配置版本；不一致返回 409 CONFIG_VERSION_CONFLICT。
              */
             expectedVersion: number | string;
-            /** @description 替换范围：all（默认，替换全部目标）或 monitoring（只替换可参与每日监控的目标，保留国内网页采集目标）。 */
-            scope?: components["schemas"]["SiteTargetsScope"];
-            /**
-             * @description 新的完整目标集合（scope 范围内）；启用的每日监控目标最多 20 个，超过返回 400 MONITORING_TOO_LARGE；同一目标（含回答模式）重复返回 400 DUPLICATE_TARGET。
-             *                 App 目标不占这 20 个名额（每个平台最多一个 App 目标，快速回答与深度思考是同一个目标）；单次请求最多 30 个非 App 目标。
-             */
-            targets: components["schemas"]["SiteTargetWrite"][];
+            /** @description 新的平台集合：省略的可用平台停用；已启用但暂不可用的平台只有 enabled 为 false 才停用。 */
+            platforms: components["schemas"]["SitePlatformWrite"][];
         };
-        /** @description 配置启用的采集目标。 */
-        SiteTargetWrite: {
-            answerMode?: null | components["schemas"]["AnswerMode"];
+        /** @description 品牌监控配置中的一个平台。 */
+        SitePlatformView: {
+            /** @description 当前是否可用；已启用但暂不可用的平台保持启用，恢复后继续采集。 */
+            available: boolean;
             /**
-             * @description 采集模式。
-             * @default scraped
+             * Format: int32
+             * @description 每条提问每轮的检测次数。
              */
-            captureMode?: string;
+            checksPerPrompt: number | string;
             /**
-             * @description 采集国家代码。
-             * @default US
+             * Format: double
+             * @description 每条回答的积分单价。
              */
-            country?: string;
-            /** @description Cloro 采集设备，desktop 表示网页端，android 表示安卓手机移动版网页。其他来源省略。 */
-            device?: null | string;
+            creditsPerAnswer: number | string;
+            /** @description 平台名称。 */
+            displayName: string;
+            /** @description 品牌是否启用该平台。 */
+            enabled: boolean;
+            frequency: null | components["schemas"]["MonitoringFrequency"];
             /**
-             * @description 是否启用。
+             * Format: date
+             * @description 3天1次 / 1周1次的起算日期（品牌监控时区）；没有时为空。
+             */
+            frequencyAnchor: null | string;
+            /** @description 分组：国内或国外。 */
+            group: components["schemas"]["PlatformGroup"];
+            /** @description 平台标识，例如 doubao、chatgpt。 */
+            platformKey: string;
+            /** @description 暂不可用时的说明；可用时为空。 */
+            unavailableMessage: null | string;
+        };
+        /** @description 要保存的一个平台。 */
+        SitePlatformWrite: {
+            /**
+             * @description 是否启用，必填；新启用一个暂不可用的平台返回 400 PLATFORM_UNAVAILABLE，套餐不含的平台返回 400 PLAN_MODEL_NOT_INCLUDED。
              * @default true
              */
-            enabled?: boolean;
-            /** @description 采集引擎。 */
-            engine: string;
-            /**
-             * @description 每日监控采集频率（daily / every_three_days / weekly）；省略为 daily（1天1次）。已取消的 twice_daily、every_other_day 与其他未知取值一样返回 400。
-             *                 取值无效返回 400 FREQUENCY_INVALID；迁移 055 未部署时，every_three_days（3天1次），以及 App 目标 weekly 以外的频率（含省略时的 daily）
-             *                 返回 503 FREQUENCY_SCHEMA_NOT_MIGRATED。
-             *                 App 目标（provider=app_collector）同样接受这三种频率，省略同样为 daily；App 周期随频率变化：daily / every_three_days / weekly 分别为 1 / 3 / 7 天
-             *                 （本地每日监控时刻，默认 12:01，可在后台系统设置修改）。
-             *                 App 目标的 captureMode 必须为 app，国家 / 语言必须为 CN / zh-CN。
-             *                 网页端目标（provider=web_collector，engine 为国内平台代码，含 ernie）同样接受这三种频率；captureMode 必须为 consumer_web，国家 / 语言必须为 CN / zh-CN，
-             *                 每个平台只有一个网页端目标，不占每日监控 20 个目标的名额。
-             */
-            frequency?: components["schemas"]["MonitoringFrequency"];
-            /**
-             * @description 采集语言标识。
-             * @default en-US
-             */
-            locale?: string;
-            /** @description 采集 Provider。 */
-            provider: string;
+            enabled: boolean;
+            /** @description 采集频率（daily / every_three_days / weekly），必填；取值无效返回 400。停用的平台也要填，作为以后启用时的频率。 */
+            frequency: components["schemas"]["MonitoringFrequency"];
+            /** @description 平台标识，例如 doubao、chatgpt；未知平台返回 400 TARGET_NOT_ALLOWED，重复返回 400 DUPLICATE_TARGET。 */
+            platformKey: string;
         };
         /** @description 某个平台引用信源的次数。 */
         SourceEngineCount: {
@@ -44644,7 +44294,7 @@ export interface components {
              * @description 当前启用的提问数。
              */
             enabledPromptCount: number | string;
-            /** @description 已启用的监控目标。 */
+            /** @description 已启用的平台，每个平台一项。 */
             enabledTargets: components["schemas"]["TeamBrandTarget"][];
             /** @description 曝光效果分数（0–100）。 */
             exposure: components["schemas"]["PeriodMetric"];
@@ -44669,7 +44319,7 @@ export interface components {
             monitoredPrompts: components["schemas"]["PeriodMetric"];
             /** @description 品牌名称。 */
             name: string;
-            /** @description 新版口径本期实际观测到的模型，含历史已停用模型。 */
+            /** @description 本期实际有回答的平台，含已停用的历史平台；分析不可用时不返回。 */
             observedPlatforms?: null | components["schemas"]["TeamBrandTarget"][];
             /** @description 主域名；无官网时为 null。 */
             primaryDomain: null | string;
@@ -44689,20 +44339,17 @@ export interface components {
              */
             siteId: string;
         };
-        /** @description 品牌已启用的监控目标。 */
+        /** @description 团队汇总中的一个平台。 */
         TeamBrandTarget: {
-            /** @description 目录中的展示名称。 */
+            /** @description 平台名称。 */
             displayName: string;
-            /** @description 引擎。 */
-            engine: string;
-            /** @description 采集 Provider。 */
-            provider: string;
+            /** @description 平台标识，例如 doubao、chatgpt。 */
+            platformKey: string;
         };
         /** @description 一个跟随品牌在草稿配置下的预估（与品牌目标预估 POST /sites/{siteId}/targets/estimate 的口径相同）。 */
         TeamMonitoringBrandEstimate: {
-            /** @description 阻止该品牌采集的原因码（MONITORING_TOO_LARGE、MONITORING_TARGETS_REQUIRED、ANSWER_MODE_UNSUPPORTED），见品牌目标预估。 */
+            /** @description 阻止该品牌采集的原因码（MONITORING_TOO_LARGE、MONITORING_TARGETS_REQUIRED），见品牌监控配置预估。 */
             blockers: string[];
-            channels?: null | components["schemas"]["MonitoringEstimateChannels"];
             /** @description 品牌名称。 */
             displayName: string;
             /**
@@ -44738,17 +44385,14 @@ export interface components {
         };
         /** @description 团队内一个启用品牌的监控配置状态。 */
         TeamMonitoringBrandView: {
-            /** @description 品牌当前启用的可监控单元格（同一模型多个地区时去重），按目录顺序排列。 */
-            cells: components["schemas"]["TeamMonitoringCellView"][];
             /** @description 品牌名称。 */
             displayName: string;
             /** @description 是否跟随团队默认监控配置：true = 跟随，false = 单独配置。 */
             followsTeamDefault: boolean;
-            /**
-             * @description 品牌监控是否已开启：每日监控主计划存在且启用；对已开放 App 渠道的团队，只有 App 采集计划（存在且启用）的品牌也算已开启；
-             *                 只有网页端采集计划（存在且启用）的品牌也算已开启（全部团队）。
-             */
+            /** @description 品牌监控是否已开启。 */
             monitoringStarted: boolean;
+            /** @description 品牌当前启用的平台，每个平台一项，按目录顺序排列。 */
+            platforms: components["schemas"]["TeamMonitoringPlatformView"][];
             /**
              * Format: uuid
              * @description 品牌工作区标识。
@@ -44760,58 +44404,19 @@ export interface components {
              */
             targetConfigVersion: number | string;
         };
-        /** @description 团队默认监控配置或品牌已启用监控配置中的一个单元格（模型 × 回答模式 × 采集频率）。 */
-        TeamMonitoringCellView: {
-            /** @description 实际回答模式（已按 Provider 默认模式解析，不为空）。App 单元格开启了深度思考时为 deep，否则为 fast。 */
-            answerMode: components["schemas"]["AnswerMode"];
-            /** @description Cloro 采集设备，desktop 表示网页端，android 表示安卓手机移动版网页。其他来源省略。 */
-            device?: null | string;
-            /** @description 模型显示名称（与目录 displayName 相同）。 */
-            displayName: string;
-            /** @description 模型（引擎）标识。 */
-            engine: string;
-            /** @description 采集频率。 */
-            frequency: components["schemas"]["MonitoringFrequency"];
-            /** @description API 回答 Provider。 */
-            provider: string;
-        };
-        /** @description 团队默认监控配置中要保存的一个单元格（模型 × 回答模式 × 采集频率）；不含国家 / 语言，同步到品牌时按品牌取地区。 */
-        TeamMonitoringCellWrite: {
-            answerMode?: null | components["schemas"]["AnswerMode"];
-            /** @description Cloro 采集设备，desktop 表示网页端，android 表示安卓手机移动版网页。其他来源省略。 */
-            device?: null | string;
-            /** @description 模型（引擎）标识，必须属于该 Provider，否则返回 400 TARGET_NOT_ALLOWED。 */
-            engine: string;
-            /**
-             * @description 采集频率（daily / every_three_days / weekly）；省略为 daily（1天1次）。取值无效（含已取消的 twice_daily、every_other_day）返回 400；
-             *                 迁移 055 未部署时，every_three_days（3天1次），以及 App 单元格 weekly 以外的频率（含省略时的 daily），保存返回 503 FREQUENCY_SCHEMA_NOT_MIGRATED。
-             *                 App 单元格（provider=app_collector，engine 为平台代码）同样接受这三种频率，省略为 daily；同步到品牌时固定为 CN / zh-CN，不取品牌的地区。
-             *                 App 单元格的 answerMode 省略或为 fast 表示快速回答，deep 表示开启深度思考：每个平台仍只有一个 App 单元格，只有目录中该平台的
-             *                 supportedAnswerModes 含 deep 时才能新开启，否则返回 400 ANSWER_MODE_UNSUPPORTED（已保存为 deep 的单元格仍被接受，可以取消）；
-             *                 迁移 075 未部署时提交 deep 返回 503 ANSWER_MODE_SCHEMA_NOT_MIGRATED。同步到跟随品牌时带上回答模式；平台不再开放深度思考期间，
-             *                 尚未开启深度思考的品牌按快速回答同步。
-             *                 网页端单元格（provider=web_collector，engine 为国内平台代码，含 ernie）只有快速回答：省略或 fast，deep 返回 400 ANSWER_MODE_UNSUPPORTED；
-             *                 同样接受三种频率，同步到品牌时固定为 CN / zh-CN / consumer_web。每个平台最多一个网页端单元格，不计入 20 个单元格的上限。
-             */
-            frequency?: components["schemas"]["MonitoringFrequency"];
-            /** @description 可参与定时监控的 Provider：API 回答 Provider（如 cloro、deepseek_api）、App 渠道 app_collector 或网页端 web_collector；其他返回 400 TARGET_NOT_ALLOWED。 */
-            provider: string;
-        };
         /** @description 团队默认监控配置及团队内各启用品牌的跟随状态。 */
         TeamMonitoringConfigView: {
             /** @description 团队内的启用品牌，按创建时间排序。 */
             brands: components["schemas"]["TeamMonitoringBrandView"][];
             /** @description 当前用户能否修改团队默认配置（团队所有者或管理员）。 */
             canEdit: boolean;
-            /** @description 团队默认配置的单元格，按目录顺序排列。从未保存过时与恢复跟随、新品牌首次开启监控使用的单元格相同。 */
-            cells: components["schemas"]["TeamMonitoringCellView"][];
             /**
              * Format: uint32
-             * @description 团队默认配置版本；0 表示从未保存过，此时 cells 为主品牌（团队内最早创建的启用品牌）当前启用的监控单元格，
-             *                 主品牌不存在或没有启用的监控单元格时为系统基线（团队目录中全部可用的 App 国内平台、网页端国内平台与 Cloro 模型，默认回答模式 1次/天；体验版只有 App 与网页端国内平台；没有可用模型时为空），见 defaultSource；保存时 expectedVersion 传 0。
+             * @description 团队默认配置版本；0 表示从未保存过，此时 platforms 为主品牌（团队内最早创建的启用品牌）当前启用的平台，
+             *                 主品牌不存在或没有启用的平台时为系统基线，见 defaultSource；保存时 expectedVersion 传 0。
              */
             configVersion: number | string;
-            /** @description cells 的来源：saved = 已保存的团队默认配置；main_brand = 从未保存过，取主品牌的配置；baseline = 从未保存过且主品牌没有可用配置，取系统基线。 */
+            /** @description platforms 的来源：saved = 已保存的团队默认配置；main_brand = 从未保存过，取主品牌的配置；baseline = 从未保存过且主品牌没有可用配置，取系统基线。 */
             defaultSource?: components["schemas"]["TeamMonitoringDefaultSource"];
             /** @description defaultSource 为 main_brand 时为主品牌名称（用于提示「当前显示主品牌「X」的配置」），其他情况为空。 */
             mainBrandDisplayName?: null | string;
@@ -44820,21 +44425,8 @@ export interface components {
              * @description defaultSource 为 main_brand 时为主品牌的工作区标识，其他情况为空。
              */
             mainBrandSiteId?: null | string;
-        };
-        /** @description 保存团队默认监控配置的请求；保存后在同一事务内同步到所有跟随的启用品牌。 */
-        TeamMonitoringConfigWrite: {
-            /**
-             * @description 新的完整单元格集合，1–20 个：为空返回 400 MONITORING_TARGETS_REQUIRED，超过 20 个返回 400 MONITORING_TOO_LARGE，
-             *                 同一 provider + engine + 回答模式重复返回 400 DUPLICATE_TARGET。App 与网页端单元格不计入这 20 个（每个平台最多一个 App 单元格与一个网页端单元格，
-             *                 同一平台的 App fast 与 deep 同时提交也是 DUPLICATE_TARGET）。
-             *                 已保存的、属于全系统停用模型的单元格保存时原样保留，也计入这 20 个：合计超过时返回 400 MONITORING_TOO_LARGE，文案说明保留的隐藏单元格数。
-             */
-            cells: components["schemas"]["TeamMonitoringCellWrite"][];
-            /**
-             * Format: uint32
-             * @description 当前团队默认配置版本（从未保存过时为 0）；不一致返回 409 CONFIG_VERSION_CONFLICT。
-             */
-            expectedVersion: number | string;
+            /** @description 团队默认配置启用的平台，每个平台一项，按目录顺序排列。 */
+            platforms: components["schemas"]["TeamMonitoringPlatformView"][];
         };
         /**
          * @description 团队默认监控配置单元格的来源。
@@ -44843,8 +44435,8 @@ export interface components {
         TeamMonitoringDefaultSource: "saved" | "main_brand" | "baseline";
         /** @description 团队默认监控配置草稿的影响预估请求；只计算，不保存。 */
         TeamMonitoringEstimateRequest: {
-            /** @description 草稿单元格，校验与保存相同（不因超过 20 个返回 400，而在各品牌的 blockers 中报告；保存时会保留的已停用模型单元格同样计入 20 个）。 */
-            cells: components["schemas"]["TeamMonitoringCellWrite"][];
+            /** @description 草稿平台，规则同保存；暂不可用的平台不报错，也不计入。 */
+            platforms: components["schemas"]["SitePlatformWrite"][];
         };
         /** @description 团队默认监控配置草稿对所有跟随品牌的合计影响；余额不足只体现在 Shortfall，不阻止保存。 */
         TeamMonitoringEstimateView: {
@@ -44872,14 +44464,39 @@ export interface components {
             unitPrice: number | string;
             /**
              * Format: double
-             * @description 跟随品牌合计每周检测次数（品牌有 App 或网页端单元格时含这些渠道的部分）。
+             * @description 跟随品牌合计每周检测次数。
              */
             weeklyChecks: number | string;
             /**
              * Format: double
-             * @description 跟随品牌合计每周积分（品牌有 App 或网页端单元格时含这些渠道的部分）。
+             * @description 跟随品牌合计每周积分。
              */
             weeklyCredits: number | string;
+        };
+        /** @description 保存团队默认监控配置的请求；保存后在同一事务内同步到所有跟随的启用品牌。 */
+        TeamMonitoringPlatformsWrite: {
+            /**
+             * Format: uint32
+             * @description 当前团队默认配置版本（从未保存过时为 0）；不一致返回 409 CONFIG_VERSION_CONFLICT。
+             */
+            expectedVersion: number | string;
+            /** @description 新的平台集合，规则同品牌配置；没有启用任何平台时返回 400 MONITORING_TARGETS_REQUIRED。 */
+            platforms: components["schemas"]["SitePlatformWrite"][];
+        };
+        /** @description 团队默认监控配置或品牌监控配置中一个已启用的平台。 */
+        TeamMonitoringPlatformView: {
+            /** @description 当前是否可用。 */
+            available: boolean;
+            /** @description 平台名称。 */
+            displayName: string;
+            /** @description 是否启用；只列出已启用的平台，恒为 true。 */
+            enabled: boolean;
+            /** @description 采集频率。 */
+            frequency: components["schemas"]["MonitoringFrequency"];
+            /** @description 分组：国内或国外。 */
+            group: components["schemas"]["PlatformGroup"];
+            /** @description 平台标识。 */
+            platformKey: string;
         };
         /** @description 汇总采用的时间范围。 */
         TeamSummaryRange: {
@@ -44920,7 +44537,7 @@ export interface components {
             competitorCount: number | string;
             /**
              * Format: int32
-             * @description 所有品牌启用目标按 Provider+引擎去重后的数量。
+             * @description 所有品牌已启用的平台去重后的数量。
              */
             enabledEngineCount: number | string;
             /**
@@ -44933,7 +44550,7 @@ export interface components {
         TeamSummaryView: {
             /** @description 按创建时间升序的启用品牌行。 */
             brands: components["schemas"]["TeamBrandRow"][];
-            /** @description 所有品牌启用目标按 Provider+引擎去重，顺序按首次出现。 */
+            /** @description 所有品牌已启用的平台，每个平台一项，顺序按首次出现。 */
             enabledEngines: components["schemas"]["TeamBrandTarget"][];
             /** @description 采用的时间范围。 */
             range: components["schemas"]["TeamSummaryRange"];
@@ -45019,9 +44636,9 @@ export interface components {
             expectedVersion: number | string;
             /** @description 新的当地时刻。 */
             localTime?: null | string;
-            /** @description 新的名称；每日监控主计划不能改名，已停用的凌晨 / App 晚间计划不能修改，自定义计划不能改为系统保留的计划名称。 */
+            /** @description 新的名称；每日监控不能改名，自定义计划不能改为系统保留的计划名称。 */
             name?: null | string;
-            selection?: null | components["schemas"]["CollectionScheduleSelection"];
+            selection?: null | components["schemas"]["PlatformScheduleSelection"];
             /** @description 新的 IANA 时区。 */
             timeZone?: null | string;
         };
@@ -45040,7 +44657,7 @@ export interface components {
         };
         /** @description 规范化回答正文。 */
         VisibilityAnswer: {
-            /** @description 旧版 Cloro 记录中与已存正文不同的上游原文。可用时供阅读和复制。 */
+            /** @description 旧版记录中与已存正文不同的平台原文。可用时供阅读和复制。 */
             originalText?: null | string;
             /** @description 采集时保存的正文；分析证据的字符偏移以此为准。 */
             text: string;
@@ -45065,20 +44682,15 @@ export interface components {
             checkId: string;
             /** @description 引用列表。 */
             citations: components["schemas"]["VisibilityCitation"][];
-            /** @description Collector 构建版本。 */
-            collectorBuildRevision: null | string;
-            /** @description Collector 节点标识。 */
-            collectorNodeId: null | string;
-            /** @description Collector 区域。 */
-            collectorRegion: null | string;
-            /** @description 出口国家。 */
-            egressCountry: null | string;
-            /** @description 采集引擎。 */
+            citationSummary?: null | components["schemas"]["CitationSummaryView"];
+            /** @description 平台标识，与 PlatformKey 同值。 */
             engine: string;
-            /** @description 错误代码。 */
+            /** @description 对外原因码（NOT_COLLECTED_* 或 PLATFORM_UNAVAILABLE）；没有错误时为空。 */
             errorCode: null | string;
-            /** @description 错误说明。 */
+            /** @description 原因说明；没有错误时为空。 */
             errorMessage: null | string;
+            /** @description 平台标识。 */
+            platformKey: string;
             /**
              * Format: uuid
              * @description Prompt 标识。
@@ -45093,8 +44705,6 @@ export interface components {
              * @description 冻结的 Prompt 版本标识。
              */
             promptVersionId?: null | string;
-            /** @description 建单时指定的网页执行方式；历史或其他方式为空。 */
-            requiredWebExecutor?: null | string;
             /**
              * @description 旧数据中是否缺少完整快照。
              * @default true
@@ -45107,7 +44717,6 @@ export interface components {
              * @description 冻结的主体配置版本。
              */
             subjectConfigVersion?: null | number | string;
-            webProgress?: null | components["schemas"]["WebCheckProgress"];
         };
         /** @description 回答引用。 */
         VisibilityCitation: {
@@ -45132,8 +44741,6 @@ export interface components {
              * @default 0
              */
             failedChecks?: number | string;
-            /** @description 建单时指定的网页执行方式；历史或其他方式为空。 */
-            requiredWebExecutor?: null | string;
             /**
              * Format: uuid
              * @description 运行标识。
@@ -45155,16 +44762,16 @@ export interface components {
         };
         /** @description 运行概要。 */
         VisibilityRunSummary: {
-            /** @description 安卓网页按当前发布版本汇总已接收回答的分析进度。 */
+            /** @description 已接收回答的分析进度：not_started、in_progress、completed 或 failed；只有部分历史运行会统计。 */
             analysisStatus?: string;
             /**
              * Format: int32
-             * @description 当前发布版本中已完成分析的安卓网页回答数。
+             * @description 已完成分析的回答数；只有部分历史运行会统计。
              */
             analyzedChecks?: number | string;
             /**
              * Format: int32
-             * @description 未采集的检查数（状态为 cancelled）。只有 App 与网页端（web_collector）周期运行会有未采集的检查，其他运行恒为零。
+             * @description 未采集的检查数（状态为 cancelled）；未采集不计为失败，也不扣积分。
              * @default 0
              */
             cancelledChecks?: number | string;
@@ -45183,9 +44790,9 @@ export interface components {
              * @description 创建 UTC 时间。
              */
             createdAt: string;
-            /** @description 错误代码。 */
+            /** @description 对外原因码（NOT_COLLECTED_* 或 PLATFORM_UNAVAILABLE）；没有错误时为空。 */
             errorCode: null | string;
-            /** @description 错误说明。 */
+            /** @description 原因说明；没有错误时为空。 */
             errorMessage: null | string;
             /**
              * Format: int32
@@ -45197,10 +44804,8 @@ export interface components {
              * @description 失败检查数。
              */
             failedChecks: number | string;
-            /** @description 运行使用的 Provider。 */
-            provider?: null | string;
-            /** @description 建单时指定的网页执行方式；历史或其他方式为空。 */
-            requiredWebExecutor?: null | string;
+            /** @description 运行包含的平台标识，按目录顺序，不重复。 */
+            platformKeys: string[];
             /**
              * Format: uuid
              * @description 运行标识。
@@ -45235,127 +44840,21 @@ export interface components {
             metrics: components["schemas"]["CoreMetrics"];
             value: string;
         };
-        /** @description 实际观测或最近观测的可见性页面。 */
+        /** @description 实际观测或最近观测的可见性页面；EngineGroups 按平台拆分，键为平台标识。 */
         VisibilityView: {
+            engineGroups?: null | {
+                [key: string]: components["schemas"]["VoiceProjection"];
+            };
             meta: components["schemas"]["AnalyticsMeta"];
             metrics: components["schemas"]["CoreMetrics"];
             observedWindowTotals: components["schemas"]["CoreMetrics"];
             slices: components["schemas"]["VisibilitySlice"][];
-            sourceGroups?: null | {
-                [key: string]: components["schemas"]["VoiceProjection"];
-            };
-            sourceTrends?: null | {
-                [key: string]: components["schemas"]["AnalyticsDayPoint"][];
-            };
             trend: components["schemas"]["AnalyticsDayPoint"][];
         };
         /** @description 同一窗口完整主体声量投影。 */
         VoiceProjection: {
             entries: components["schemas"]["SubjectShareEntry"][];
             metrics: components["schemas"]["CoreMetrics"];
-        };
-        /** @description 预估中网页端渠道的部分（国内大模型网页版，由网页节点采集；按各单元格的采集频率，以每周为单位，按次计费；只有快速回答）。 */
-        WebChannelEstimate: {
-            /** @description 草稿中每个已启用网页端单元格所在平台的容量，按目录顺序排列；没有网页端单元格时为空列表。 */
-            platforms: components["schemas"]["WebPlatformEstimate"][];
-            /**
-             * Format: int32
-             * @description 草稿中已启用的网页端单元格数；草稿没有网页端单元格时为 0。
-             */
-            targets: number | string;
-            /**
-             * Format: double
-             * @description 网页端每周检测次数：通过检查的提问数 × 单元格频率的每周次数（3天1次按 7/3，合计保留 2 位小数；按配置的全部需求计算，不受平台容量限制）。
-             *                 网页端提问检查与 App 的静态检查相同（过长、过短等），但运营人员对 App 的人工排除不作用于网页端。容量不足时排不到的部分见 Platforms 的 ExpectedUncollected。
-             */
-            weeklyChecks: number | string;
-            /**
-             * Format: double
-             * @description 网页端每周积分：WeeklyChecks × 10（网页端只有快速回答，没有深度思考加价）。网页端按实际采到的检测扣费，
-             *                 排不到或未采到的检测释放预留，实际扣费可能低于此值。
-             */
-            weeklyCredits: number | string;
-        };
-        /** @description 租户成员可见的安卓网页单次检查进度。 */
-        WebCheckProgress: {
-            /** @description 当前已发布分析版本上该检查的工作状态。 */
-            analysisStatus: null | string;
-            /** @description 已记录的正文格式。当前移动网页节点保存带段落的纯文本 plain_text。 */
-            answerFormat?: null | string;
-            /**
-             * Format: date-time
-             * @description 检查在服务端入库或终止的时间。
-             */
-            completedAt?: null | string;
-            /**
-             * Format: date-time
-             * @description 建单时预计结束的 UTC 时间。
-             */
-            estimatedFinishAt: null | string;
-            /**
-             * Format: date-time
-             * @description 建单时预计开始的 UTC 时间。
-             */
-            estimatedStartAt: null | string;
-            /**
-             * Format: date-time
-             * @description 已领取任务的执行截止 UTC 时间。
-             */
-            executionDeadlineAt: null | string;
-            /** @description 最近尝试的失败原因，未领取前可为任务截止原因。 */
-            failureCode: null | string;
-            /** @description 最近尝试失败的阶段。 */
-            failurePhase: null | string;
-            /** @description 本轮搜索词的可读取状态。 */
-            queryAvailability?: null | string;
-            /**
-             * Format: date-time
-             * @description 最晚开始的 UTC 时间。
-             */
-            queueDeadlineAt: null | string;
-            /** @description 原尝试的结果处置；review_required 表示回执待人工核对。 */
-            receiptStatus: null | string;
-            /**
-             * Format: int32
-             * @description 页面声明的来源数量。未声明时为空。
-             */
-            reportedCitationCount?: null | number | string;
-            /** @description 本轮实际读到的搜索词，保留顺序。 */
-            searchQueries?: null | string[];
-            /** @description 本次租约的发送状态，尚未领取时为空。 */
-            sendState: null | string;
-            /** @description 本次回答的来源读取状态。 */
-            sourceStatus: null | string;
-            /**
-             * Format: date-time
-             * @description 检查首次实际领取时间。
-             */
-            startedAt?: null | string;
-            /** @description 排队、执行、成功或终态失败等任务状态。 */
-            taskStatus: string;
-            /** @description 排队时当前观察到的等待原因。 */
-            waitReason: null | string;
-        };
-        /** @description 预估中一个网页端平台的容量。是估算，不阻止保存。 */
-        WebPlatformEstimate: {
-            /** @description 平台代码（网页端目标的引擎，含文心 ernie）。 */
-            engine: string;
-            /**
-             * Format: int64
-             * @description 该平台网页端预计排不到的检测数：max(0, 周需求 − 周容量)。排不到的检测不扣积分。
-             */
-            expectedUncollected: number | string;
-            /**
-             * Format: int64
-             * @description 该平台网页端的周容量（全部租户共用，只按网页节点的网页账号绑定 channel = web 计算）；平台的网页入口不可用或没有可用的网页账号时为 0。
-             */
-            weeklyCapacity: number | string;
-            /**
-             * Format: int64
-             * @description 该平台网页端的周需求：全部租户里启用了该平台网页端目标的品牌的“通过检查的启用提问数 × 该目标频率的每周次数”之和
-             *                 （每周次数不是整数时向上取整），本品牌按草稿计算。
-             */
-            weeklyDemand: number | string;
         };
     };
     responses: never;

@@ -24,8 +24,8 @@ export interface OptionSource {
 }
 
 /**
- * 分析筛选（概览、洞察）与回答记录模型下拉的大模型，按 engine 去重，顺序：品牌已启用目标 → 已停用目标 →
- * 目录中其余国外模型。停用不删除目标行，历史回答仍需按这些模型查看；国外模型按目录固定列出，
+ * 分析筛选（概览、洞察）与回答记录模型下拉的大模型，按平台去重，顺序：品牌已启用平台 → 已停用平台 →
+ * 目录中其余国外模型。停用不删除平台配置，历史回答仍需按这些模型查看；国外模型按目录固定列出，
  * 即使品牌从未勾选或当前不可用（如额度耗尽）。
  * 报表窗口内已有观测的模型即使后来停用，也保留入口。
  */
@@ -37,21 +37,26 @@ export async function loadEngineOptions(
   const [targets, catalog, models] = await Promise.all([
     collectionApi.targets(siteId, signal),
     collectionApi.catalog(signal),
-    monitoringApi.models(siteId, { from: window?.from, to: window?.to, timeZone: window?.timeZone, collectionScope: 'all' }, signal),
+    monitoringApi.models(
+      siteId,
+      { from: window?.from, to: window?.to, timeZone: window?.timeZone },
+      signal,
+    ),
   ])
   const ordered = [
-    ...targets.items.filter((item) => item.enabled),
-    ...targets.items.filter((item) => !item.enabled),
-    ...catalog.filter((item) => modelGroupOf(item.engine, item.provider) === 'international'),
+    ...targets.platforms.filter((item) => item.enabled),
+    // 从未保存过的平台（频率为空）不算已停用，不在这里列出。
+    ...targets.platforms.filter((item) => !item.enabled && item.frequency !== null),
+    ...catalog.filter((item) => item.group === 'international'),
     ...models.filter((model) => Number(model.rangeChecks) > 0),
   ]
   const seen = new Map<string, Option>()
   for (const item of ordered)
-    if (!seen.has(item.engine))
-      seen.set(item.engine, {
-        value: item.engine,
-        label: resolveModelName(item.engine, item.displayName),
-        group: modelGroupOf(item.engine, 'provider' in item ? item.provider : undefined),
+    if (!seen.has(item.platformKey))
+      seen.set(item.platformKey, {
+        value: item.platformKey,
+        label: resolveModelName(item.platformKey, item.displayName),
+        group: 'group' in item ? item.group : modelGroupOf(item.platformKey),
       })
   return [...seen.values()]
 }

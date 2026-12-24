@@ -594,6 +594,20 @@ const AUDIT_SEEDS = [
     reason: '',
   },
   {
+    action: 'collection_route.set',
+    targetType: 'feature_flag',
+    before: () => ({ primaryChannel: 'app', backupChannel: 'web', trial: true, version: 1 }),
+    after: () => ({ primaryChannel: 'web', backupChannel: 'app', trial: false, version: 2 }),
+    reason: '',
+  },
+  {
+    action: 'collection_route_settings.set',
+    targetType: 'feature_flag',
+    before: () => ({ switchAfterHours: 6, version: 1 }),
+    after: () => ({ switchAfterHours: 4, version: 2 }),
+    reason: '',
+  },
+  {
     action: 'user.disable',
     targetType: 'user',
     tenant: true,

@@ -36,7 +36,6 @@ export interface AdminTenantQuery {
   planCode?: string
   expiry?: 'expired' | 'expiring'
   expiringWithinDays?: number
-  appChannelOpen?: boolean
   cursor?: string
   limit?: number
 }

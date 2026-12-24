@@ -26,7 +26,7 @@ const {
   activeCompetitors,
   brandLimitState,
   competitorLimitState,
-  engines,
+  platforms,
   dailyLimit,
   memberCount,
   targetsFollowing,
@@ -167,7 +167,7 @@ const detailError = computed(() => detail.error.value)
           :site-id="brand.siteId"
           :brand-name="brand.name"
           :follows-team-default="targetsFollowing"
-          :engines="engines"
+          :platforms="platforms"
           :daily-limit="dailyLimit"
           :loading="targets.loading.value"
           :error="targets.error.value"

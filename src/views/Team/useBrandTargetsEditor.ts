@@ -1,28 +1,33 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { collectionApi } from '@/api/collection'
-import { usePlanLimit } from '@/composables/usePlanLimit'
+import {
+  collectionApi,
+  type CollectionPlatform,
+  type SiteTargets,
+  type TargetsEstimate,
+} from '@/api/collection'
 import type { useResource } from '@/composables/useResource'
 import { formatDate } from '@/utils/format'
 import { ApiError } from '@/utils/request'
-import type { Schema } from '@/types'
+import { instantCollectionMessage } from '@/views/Prompts/logic'
 import {
   buildMonitoringMatrix,
-  withoutUnavailable,
   estimateBlockers,
   matrixSignature,
   matrixSummary,
-  monitoringSaveErrorMessage,
+  rebaseDraft,
   toMonitoringTargetsWrite,
+  toPlatformWrites,
   type MonitoringMatrix,
 } from './monitoringMatrix'
 
-type SiteTargets = Schema<'SiteTargetsView'>
-type CollectionTarget = Schema<'CollectionTargetView'>
-type EstimateView = Schema<'MonitoringTargetsEstimateView'>
 type Resource<T> = Pick<ReturnType<typeof useResource<T>>, 'data' | 'error' | 'reload'>
 
 export const TARGETS_CONFLICT_MESSAGE = '配置已被他人修改，已加载最新配置'
+/** 页面是升级前打开的：服务端不接受旧格式，只能刷新页面。 */
+export const FORMAT_CHANGED_MESSAGE = '监控配置已升级，请刷新页面后重试'
+export const CONVERSION_PENDING_MESSAGE = '监控配置正在升级，请稍后再试'
+export const PLATFORM_UNAVAILABLE_MESSAGE = '所选平台暂不可用，请取消后重试'
 const ESTIMATE_DELAY = 400
 
 /** 品牌保存成功提示：带下一次执行时间（来自与草稿一致的预估）。 */
@@ -36,7 +41,7 @@ export interface BrandTargetsEditorOptions {
   siteId: () => string
   /** 该品牌的站点目标与目标目录（调用方的资源；409 时由本函数重新加载）。 */
   targets: Resource<SiteTargets>
-  catalog: Resource<CollectionTarget[]>
+  catalog: Resource<CollectionPlatform[]>
   canEdit: () => boolean
   /** 预估门禁：当前配置对象就是该品牌（页面在团队默认视图时不请求）。 */
   active: () => boolean
@@ -44,22 +49,21 @@ export interface BrandTargetsEditorOptions {
   onSaved?: (view: SiteTargets) => void
   /** 版本冲突（已提示并重新加载 targets / catalog）之后；团队页用于刷新品牌列表。 */
   onConflict?: () => void
-  /** 版本冲突以外的保存失败（限额、校验等）。 */
+  /** 其他保存失败（限额、校验等）。 */
   onError: (failure: unknown) => void
 }
 
 /**
- * 品牌监控配置编辑器（团队监控页的品牌视图）：已保存配置构成 baseline，草稿是唯一可编辑矩阵；
+ * 品牌监控配置编辑器（团队监控页的品牌视图）：已保存配置构成 baseline，草稿是唯一可编辑的平台行；
  * 草稿积分预估（防抖 400 ms，新草稿取消旧请求，迟到响应按签名与品牌丢弃，失败不阻止保存）、
- * 保存（scope=monitoring，带上目录中的手机 App 与网页端项）与 409 冲突重载（以服务端配置重置草稿）。
+ * 保存（提交全部可见平台，已启用但暂不可用的照常提交）。版本冲突以服务端配置重置草稿，其余保存失败都保留草稿。
  */
 export function useBrandTargetsEditor(options: BrandTargetsEditorOptions) {
   const { targets, catalog } = options
-  const planLimit = usePlanLimit()
 
   const saving = ref(false)
   const baseline = computed(() =>
-    withoutUnavailable(buildMonitoringMatrix(catalog.data.value ?? [], targets.data.value)),
+    buildMonitoringMatrix(catalog.data.value ?? [], targets.data.value),
   )
   const error = computed(() => catalog.error.value || targets.error.value)
   const loading = computed(() => !error.value && (!catalog.data.value || !targets.data.value))
@@ -77,12 +81,22 @@ export function useBrandTargetsEditor(options: BrandTargetsEditorOptions) {
     draft.value = baseline.value
     generation.value++
   }
-  /** 目录或目标重新返回时，只在品牌、版本或已保存矩阵变化时重置草稿；目录同内容重载保留未保存的修改。 */
+  /**
+   * 只在品牌、版本或已保存的启用与频率变化时重置草稿；仅目录重新加载（可用性可能变化）时保留未保存的修改，
+   * 只更新平台行上的目录信息。
+   */
   function syncDraft() {
-    const version = targets.data.value?.configVersion
-    if (!ready.value || version === undefined) return
-    const key = JSON.stringify([options.siteId(), version, baseline.value])
-    if (key === loadedKey) return
+    const view = targets.data.value
+    if (!ready.value || !view) return
+    const key = JSON.stringify([
+      options.siteId(),
+      view.configVersion,
+      view.platforms.map((item) => [item.platformKey, item.enabled, item.frequency]),
+    ])
+    if (key === loadedKey) {
+      draft.value = rebaseDraft(baseline.value, draft.value)
+      return
+    }
     loadedKey = key
     resetDraft()
   }
@@ -93,10 +107,10 @@ export function useBrandTargetsEditor(options: BrandTargetsEditorOptions) {
   const dirty = computed(
     () => ready.value && draftSignature.value !== matrixSignature(baseline.value),
   )
-  const selected = computed(() => matrixSummary(draft.value, null).enabledCount)
+  const selected = computed(() => matrixSummary(draft.value).enabledCount)
 
   // ---------- 预估 ----------
-  const estimate = ref<EstimateView | null>(null)
+  const estimate = ref<TargetsEstimate | null>(null)
   const estimateFor = ref('')
   const estimateLoading = ref(false)
   const estimateFailed = ref(false)
@@ -119,9 +133,9 @@ export function useBrandTargetsEditor(options: BrandTargetsEditorOptions) {
     const siteId = options.siteId()
     if (!siteId || !options.active() || !options.canEdit() || !ready.value) return
     const current = draft.value
-    if (matrixSummary(current, null).enabledCount === 0) return
+    if (matrixSummary(current).enabledCount === 0) return
     const signature = matrixSignature(current)
-    const body = { targets: toMonitoringTargetsWrite(current, 0).targets }
+    const body = { platforms: toPlatformWrites(current) }
     estimateLoading.value = true
     estimateFailed.value = false
     estimateTimer = setTimeout(async () => {
@@ -175,15 +189,44 @@ export function useBrandTargetsEditor(options: BrandTargetsEditorOptions) {
       !blocked.value,
   )
 
+  /** 按错误码处理保存失败；只有版本冲突会丢弃草稿。 */
+  function handleSaveError(failure: unknown) {
+    switch (failure instanceof ApiError ? `${failure.status} ${failure.code}` : '') {
+      case '409 CONFIG_VERSION_CONFLICT':
+        toast.error(TARGETS_CONFLICT_MESSAGE)
+        loadedKey = ''
+        void targets.reload()
+        void catalog.reload()
+        options.onConflict?.()
+        return
+      case '409 CONFIG_FORMAT_CHANGED':
+        toast.error(FORMAT_CHANGED_MESSAGE, {
+          id: 'monitoring-format-changed',
+          duration: Infinity,
+          closeButton: true,
+          action: { label: '刷新页面', onClick: () => window.location.reload() },
+        })
+        return
+      case '503 PLATFORM_CONVERSION_PENDING':
+        toast.error(CONVERSION_PENDING_MESSAGE)
+        return
+      case '400 PLATFORM_UNAVAILABLE':
+        // 编辑期间平台变为不可用：只更新目录，草稿保留，由用户取消该平台。
+        toast.error(PLATFORM_UNAVAILABLE_MESSAGE)
+        void catalog.reload()
+        return
+      default:
+        options.onError(failure)
+    }
+  }
+
   /** 保存当前草稿；成功返回 true。保存期间品牌已切换时丢弃响应，不提示。 */
   async function save(): Promise<boolean> {
     const siteId = options.siteId()
     const version = targets.data.value?.configVersion
     if (!siteId || version == null || saving.value || !ready.value || !options.canEdit())
       return false
-    // nextSlotAt 是官方接口的下一轮；只选了手机 App / 网页端（下一轮 0 次检测）时它不是生效时间，提示不带时间。
-    const nextSlotAt =
-      Number(currentEstimate.value?.nextSlotChecks) > 0 ? currentEstimate.value?.nextSlotAt : null
+    const nextSlotAt = currentEstimate.value?.nextSlotAt
     saving.value = true
     try {
       const view = await collectionApi.updateTargets(
@@ -195,22 +238,14 @@ export function useBrandTargetsEditor(options: BrandTargetsEditorOptions) {
       if (siteId !== options.siteId()) return false
       targets.data.value = view
       toast.success(brandSavedMessage(nextSlotAt))
+      // 保存后只有国内平台立即采集，国外平台从下一轮开始。
+      const notice = instantCollectionMessage(view.instantCollection, 'domestic')
+      if (notice) toast[notice.kind](notice.text)
       options.onSaved?.(view)
       return true
     } catch (failure) {
       if (siteId !== options.siteId()) return false
-      // 版本冲突：提示并重新加载，以最新配置重置草稿。
-      if (failure instanceof ApiError && failure.status === 409 && !planLimit.message(failure)) {
-        toast.error(TARGETS_CONFLICT_MESSAGE)
-        void targets.reload()
-        void catalog.reload()
-        options.onConflict?.()
-        return false
-      }
-      // 新勾选的手机 App 或网页端平台已不可用等：显示中文说明，不交给调用方显示后端原文。
-      const message = monitoringSaveErrorMessage(failure)
-      if (message) toast.error(message)
-      else options.onError(failure)
+      handleSaveError(failure)
       return false
     } finally {
       saving.value = false

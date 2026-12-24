@@ -5,11 +5,19 @@ export type ModelVisibility = Schema<'ModelVisibilityView'>
 export type ModelVisibilityList = Schema<'ModelVisibilityListView'>
 export type ModelGroup = Schema<'ModelGroup'>
 export type ModelVisibilityUpdate = Schema<'ModelVisibilityUpdateRequest'>
-export type ModelBackfillToday = Schema<'ModelBackfillTodayView'>
-export type ModelBackfillTodayItem = Schema<'ModelBackfillTodayItem'>
-export type ModelBackfillChannelResult = Schema<'ModelBackfillChannelResult'>
-export type ModelBackfillChannelStatus = Schema<'ModelBackfillChannelStatus'>
 export type ModelBackfillTodayRequest = Schema<'ModelBackfillTodayRequest'>
+
+// ---------- 补采结果 ----------
+
+/** partial：国内与国外平台一部分已排队、一部分被跳过；not_applicable：品牌没有可补采的平台。 */
+export type BackfillStatus = Schema<'CollectionBackfillStatus'>
+export type BackfillPlatformResult = Schema<'CollectionBackfillPlatformView'>
+/** 一个品牌的补采结果；`replayed` 表示同一个幂等键的重试，返回之前已提交的结果，没有再次下发。 */
+export type BackfillResult = Schema<'CollectionBackfillView'>
+export type BackfillBrand = Schema<'ModelBackfillTodayItem'>
+/** 两种管理员补采共用；汇总数字由页面按 items 计算。 */
+export type BackfillView = Schema<'GlobalBackfillTodayView'>
+export type ModelBackfillToday = Schema<'ModelBackfillTodayView'>
 
 const basePath = '/admin/model-visibility'
 /**
@@ -28,7 +36,7 @@ export const modelVisibilityApi = {
   update: (engine: string, body: ModelVisibilityUpdate, signal?: AbortSignal) =>
     request.put<ModelVisibility>(`${basePath}/${encodeURIComponent(engine)}`, body, { signal }),
   /**
-   * 对用到该模型的品牌，补采该模型当前周期还没采到结果的组合（API、App 与网页渠道，只补该模型；文心可能只有网页部分）；2026-12-17 起不限次数。
+   * 对用到该模型的品牌，补采该模型当前周期还没采到结果的组合，只补该模型，不限次数。
    * idempotencyKey 每次点击生成一个（8–191 个字符），超时 / 网络失败后的重试沿用同一个键，服务端返回已下发的结果。
    * 模型当前停用 400 MODEL_DISABLED；原因超长 400 INVALID_REASON；键长度不符 400 INVALID_IDEMPOTENCY_KEY；
    * 未知模型 404 MODEL_NOT_FOUND。请求体可省略，这里总是发送 JSON 对象，避免空请求体没有 Content-Type。

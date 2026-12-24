@@ -243,6 +243,7 @@ describe('体检报告展示', () => {
       '部分检测未采集',
       '注册解锁完整报告',
       '批量监控 50 个词',
+      '3 个 AI 平台',
     ])
       expect(html).toContain(value)
     for (const value of [

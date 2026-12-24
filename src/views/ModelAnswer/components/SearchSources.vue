@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { ChevronDown, Globe, Search } from 'lucide-vue-next'
 import SiteIcon from '@/components/common/SiteIcon.vue'
-import type { Schema } from '@/types'
+import type { CitationSummary, MonitoringAnswerDetail } from '@/api/answer'
 import { safeHttpUrl } from '@/utils/answer'
 import {
   citationDomain,
@@ -10,19 +10,17 @@ import {
   displaySearchQueries,
   searchQueryLabel,
   sourceCountLabel,
+  sourceShortfallText,
 } from '../logic'
-
-type Citation = Schema<'AnalysisCitationView'>
 
 const props = defineProps<{
   queries: string[]
   queryAvailability: string
-  citations: Citation[]
-  app?: Schema<'AppAnswerView'> | null
-  webTotal?: number | string | null
-  /** 非 App 回答的来源可用状态（resultQuality.citations.availability）。 */
+  citations: MonitoringAnswerDetail['citations']
+  citationSummary?: CitationSummary | null
+  /** 来源概况未知时使用的可用状态（resultQuality.citations.availability）。 */
   citationAvailability?: string | null
-  unlinked?: Schema<'AppSourceWithoutUrlView'>[] | null
+  unlinked?: MonitoringAnswerDetail['sourcesWithoutUrl'] | null
 }>()
 
 const open = ref(false)
@@ -44,7 +42,10 @@ const rows = computed(() => [
     label: [source.title && source.site !== source.title ? source.site : null, source.list, '无链接'].filter(Boolean).join(' · '),
   })),
 ])
-const sourceLabel = computed(() => sourceCountLabel(props.app, rows.value.length, props.webTotal, props.citationAvailability))
+const sourceLabel = computed(() =>
+  sourceCountLabel(rows.value.length, props.citationSummary, props.citationAvailability),
+)
+const shortfall = computed(() => sourceShortfallText(rows.value.length, props.citationSummary))
 const summary = computed(() => [queryLabel.value, sourceLabel.value].filter(Boolean).join(' · '))
 </script>
 
@@ -82,16 +83,7 @@ const summary = computed(() => [queryLabel.value, sourceLabel.value].filter(Bool
       <div>
         <p class="mb-1.5 text-xs text-muted-foreground">参考资料</p>
         <p v-if="!rows.length" class="text-xs text-muted-foreground">{{ sourceLabel }}</p>
-        <p
-          v-if="rows.length && webTotal != null && Number(webTotal) > rows.length"
-          class="mb-2 text-xs text-muted-foreground"
-        >
-          模型共引用 {{ webTotal }} 条来源，以下是已取得的 {{ rows.length }} 条。
-        </p>
-        <p v-if="app?.sourcesWithoutUrlTruncated" class="mb-2 text-xs text-muted-foreground">
-          来源较多，此处保留了 {{ rows.length }} 条，原始记录共 {{ app.citationsTotal }} 条。
-        </p>
-        <p v-if="app?.citationsPartial" class="mb-2 text-xs text-muted-foreground">部分来源读取失败，以下为已取得的资料。</p>
+        <p v-if="shortfall" class="mb-2 text-xs text-muted-foreground">{{ shortfall }}</p>
         <ol v-if="rows.length" class="max-h-[340px] divide-y overflow-auto rounded-md border bg-card">
           <li v-for="(row, index) in rows" :key="index">
             <!-- 不安全的链接（非 http(s)）只显示文字，不生成 href。 -->

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { Loader2 } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import {
@@ -28,14 +28,22 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { useUserStore } from '@/stores/user'
 import { ApiError, errorMessage } from '@/utils/request'
-import { validateEnrollmentForm } from '../logic'
+import { TERMINAL_KINDS, terminalTerms, validateEnrollmentForm, type TerminalKind } from '../logic'
 import EnrollmentReveal from './EnrollmentReveal.vue'
 
-const props = defineProps<{ open: boolean; terminal?: Terminal | null }>()
+const props = defineProps<{
+  open: boolean
+  terminal?: Terminal | null
+  /** 重新授权时按现有绑定推断的类型；未知时为 null，由管理员在结果页切换命令。 */
+  terminalKind?: TerminalKind | null
+}>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; changed: [] }>()
 const user = useUserStore()
 const fresh = () => ({ name: '', maxDevices: 4, ttlMinutes: 30, note: '' })
 const form = ref(fresh())
+/** 终端类型只决定数量的名称和激活命令，不提交后端。 */
+const kind = ref<TerminalKind>('app')
+const terms = computed(() => terminalTerms(kind.value))
 const errors = ref<ReturnType<typeof validateEnrollmentForm>>({})
 const busy = ref(false)
 const result = shallowRef<Reveal | null>(null)
@@ -46,6 +54,7 @@ function reset() {
   busy.value = false
   errors.value = {}
   form.value = fresh()
+  kind.value = 'app'
 }
 watch(() => [props.open, props.terminal?.nodeId] as const, reset, { flush: 'sync' })
 watch(
@@ -65,10 +74,10 @@ function close() {
 async function submit() {
   if (busy.value || result.value) return
   const node = props.terminal
-  const check = validateEnrollmentForm({
-    ...form.value,
-    name: node ? node.name || node.nodeId : form.value.name,
-  })
+  const check = validateEnrollmentForm(
+    { ...form.value, name: node ? node.name || node.nodeId : form.value.name },
+    kind.value,
+  )
   if (node) delete check.name
   errors.value = check
   if (Object.keys(check).length) return
@@ -84,6 +93,7 @@ async function submit() {
           maxDevices: form.value.maxDevices,
         })
     if (current !== generation || !props.open) return
+    if (node) kind.value = props.terminalKind ?? 'app'
     result.value = reveal
     emit('changed')
   } catch (failure) {
@@ -121,11 +131,24 @@ async function submit() {
         <DialogDescription v-else>为一台新的采集电脑授权。</DialogDescription>
       </DialogHeader>
       <template v-if="result">
-        <EnrollmentReveal :result="result" />
+        <EnrollmentReveal v-model:kind="kind" :result="result" />
         <DialogFooter><Button @click="close">关闭</Button></DialogFooter>
       </template>
       <form v-else class="space-y-4" novalidate @submit.prevent="submit">
         <template v-if="!terminal">
+          <div class="space-y-1.5">
+            <Label for="terminal-enroll-kind">终端类型</Label>
+            <Select v-model="kind"
+              ><SelectTrigger id="terminal-enroll-kind" class="w-full"
+                ><SelectValue
+              /></SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="item in TERMINAL_KINDS" :key="item.value" :value="item.value">{{
+                  item.label
+                }}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <div class="space-y-1.5">
             <Label for="terminal-enroll-name">终端名称</Label>
             <Input
@@ -141,7 +164,7 @@ async function submit() {
             </p>
           </div>
           <div class="space-y-1.5">
-            <Label for="terminal-enroll-quota">模拟器台数</Label>
+            <Label for="terminal-enroll-quota">{{ terms.quota }}</Label>
             <Input
               id="terminal-enroll-quota"
               :model-value="form.maxDevices || ''"
@@ -154,7 +177,7 @@ async function submit() {
               @update:model-value="form.maxDevices = Number($event)"
             />
             <p class="text-xs text-muted-foreground">
-              填这台电脑上实际的模拟器台数；配额内的模拟器接入后自动生效。
+              {{ terms.quotaHint }}
             </p>
             <p v-if="errors.maxDevices" role="alert" class="text-xs text-destructive">
               {{ errors.maxDevices }}

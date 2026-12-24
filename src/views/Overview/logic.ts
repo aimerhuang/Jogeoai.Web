@@ -1,4 +1,3 @@
-import type { CollectionScope } from '@/utils/collectionScope'
 import type { Schema } from '@/types'
 import { createCitationWindow, type CitationWindow } from '@/utils/window'
 
@@ -33,7 +32,7 @@ export const METRICS: { key: Metric; label: string; hint: string; lowerIsBetter:
   },
 ]
 
-/** 页面筛选状态；报表一律按全渠道口径，旧链接里的 collectionScope、device 被忽略。 */
+/** 页面筛选状态；报表一律按平台合并，旧链接里的采集渠道参数被忽略。 */
 export interface Filters {
   preset: Preset
   engines: string[]
@@ -69,7 +68,6 @@ export function previousWindow(window: CitationWindow): CitationWindow {
 }
 
 export interface DashboardQuery {
-  collectionScope: CollectionScope
   from: string
   to: string
   timeZone?: string
@@ -91,7 +89,6 @@ export function buildParams(
     to: window.to,
     timeZone: window.timeZone,
     aggregationMode: 'observed',
-    collectionScope: 'all',
   }
   if (filters.engines.length) query.engine = [...filters.engines]
   if (filters.competitorIds.length) query.competitorId = [...filters.competitorIds]

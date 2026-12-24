@@ -1,4 +1,3 @@
-import { snapshotScope } from '@/api/citationDomains'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { contentApi, type ArticleDomainRankingPage } from '@/api/content'
@@ -96,7 +95,6 @@ export function useDomainRankings(options: DomainRankingsOptions) {
       const page = await api.domainRankings(
         options.siteId(),
         {
-          collectionScope: 'all',
           limit: CARD_LIMIT,
           timeZone: options.timeZone() || undefined,
           engine: engines().length ? engines() : undefined,
@@ -129,7 +127,6 @@ export function useDomainRankings(options: DomainRankingsOptions) {
       const page = await api.domainRankings(
         options.siteId(),
         {
-          collectionScope: snapshotScope(card.value?.meta),
           snapshotToken: token,
           limit: SHEET_LIMIT,
           q: sheetQuery.value || undefined,

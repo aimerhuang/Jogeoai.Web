@@ -427,7 +427,7 @@ async function call(
 
 describe('信源夹具', () => {
   it('列表字段、计数与游标', async () => {
-    const first = await call('GET', `${SITE}/sources?limit=3&collectionScope=all`)
+    const first = await call('GET', `${SITE}/sources?limit=3`)
     expect(first.status).toBe(200)
     const page = first.body as unknown as SourceListPage
     expect(page.items).toHaveLength(3)
@@ -455,7 +455,7 @@ describe('信源夹具', () => {
     expect(page.nextCursor).toBeTruthy()
     const next = await call(
       'GET',
-      `${SITE}/sources?limit=3&collectionScope=all&cursor=${encodeURIComponent(page.nextCursor!)}`,
+      `${SITE}/sources?limit=3&cursor=${encodeURIComponent(page.nextCursor!)}`,
     )
     expect(next.status).toBe(200)
     const bad = await call(
@@ -638,8 +638,7 @@ describe('信源夹具', () => {
     ).toBe('IMPORT_LIMIT')
   })
   it('自有域名：增删改、版本冲突、主域名锁定、viewer 403', async () => {
-    const list = (await call('GET', `${SITE}/owned-domains?collectionScope=all`))
-      .body as unknown as OwnedDomainList
+    const list = (await call('GET', `${SITE}/owned-domains`)).body as unknown as OwnedDomainList
     expect(list.items[0]).toMatchObject({ domain: 'ulinktek.com', kind: 'primary' })
     expect(list.summary.domainCount).toBe(list.items.length)
     const version = Number(list.configVersion)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { withoutLegacyScope } from '@/utils/collectionScope'
+import { withoutLegacyQuery } from '@/utils/legacyQuery'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowDownWideNarrow,
@@ -34,6 +34,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { useBrandStore } from '@/stores/brand'
+import { tagClass } from '@/components/common/tag'
 import { formatDay } from '@/utils/format'
 import type { PromptViewWithGroup } from '@/api/prompts'
 import EngineAvatars from './components/EngineAvatars.vue'
@@ -44,12 +45,13 @@ import PromptModelsPopover from './components/PromptModelsPopover.vue'
 import CreatePromptsDialog from './create/CreatePromptsDialog.vue'
 import PromptsFilterBar from './components/PromptsFilterBar.vue'
 import TrendCell from './components/TrendCell.vue'
+import { domesticReason, domesticReasonLabel } from './domesticEligibility'
 import {
   brandedLabel,
   canDisable,
   emptyScopeText,
   localeLabel,
-  promptEngines,
+  promptPlatforms,
   UNGROUPED_KEY,
 } from './logic'
 import { usePromptsPage, type GroupRowModel } from './usePromptsPage'
@@ -58,8 +60,8 @@ const brand = useBrandStore()
 const route = useRoute()
 const router = useRouter()
 const page = usePromptsPage()
-// 报表一律按全渠道口径：旧链接里的 collectionScope、device 被忽略并从地址栏移除。
-const cleanedQuery = withoutLegacyScope(route.query, ['collectionScope'])
+// 旧链接里的采集渠道参数被忽略：首次进入时从地址栏移除。
+const cleanedQuery = withoutLegacyQuery(route.query)
 if (cleanedQuery) void router.replace({ query: cleanedQuery })
 const { filters, sortDirection, expanded, rows, selecting, selected } = page
 
@@ -92,8 +94,8 @@ const canWrite = page.canWrite
 const canEditScope = computed(
   () =>
     canWrite.value &&
-    !page.engines.loading.value &&
-    !page.engines.error.value &&
+    !page.platforms.loading.value &&
+    !page.platforms.error.value &&
     page.scopeTargets.value.length > 0,
 )
 const createDialog = ref(false)
@@ -176,6 +178,13 @@ const groupOptions = computed(() => rows.value.filter((row) => row.groupId))
       role="status"
     >
       上一周期数据加载失败，趋势暂不显示：{{ page.performance.data.value?.previousError }}
+    </p>
+    <p
+      v-if="page.monitoringNotice.value"
+      class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-700"
+      role="status"
+    >
+      {{ page.monitoringNotice.value }}
     </p>
 
     <section class="rounded-xl border bg-card">
@@ -529,6 +538,19 @@ const groupOptions = computed(() => rows.value.filter((row) => row.groupId))
                         {{ brandedLabel(prompt.brandedStatus) }}
                       </span>
                       <span>{{ localeLabel(prompt.locale) }}</span>
+                      <Tooltip v-if="domesticReason(prompt.domesticEligibility)">
+                        <TooltipTrigger as-child>
+                          <span
+                            :class="tagClass('warn')"
+                            tabindex="0"
+                            :aria-label="`国内平台不采集：${domesticReasonLabel(domesticReason(prompt.domesticEligibility))}`"
+                            >国内平台不采集</span
+                          >
+                        </TooltipTrigger>
+                        <TooltipContent>{{
+                          domesticReasonLabel(domesticReason(prompt.domesticEligibility))
+                        }}</TooltipContent>
+                      </Tooltip>
                       <span
                         v-for="tag in prompt.tags"
                         :key="tag.tagId"
@@ -543,15 +565,12 @@ const groupOptions = computed(() => rows.value.filter((row) => row.groupId))
                       v-if="prompt.enabled && canEditScope"
                       :prompt="prompt"
                       :targets="page.scopeTargets.value"
-                      :engines="promptEngines(prompt, page.monitoringTargets.value)"
-                      :sample-count="page.monitoring.value?.billing?.sampleCount"
-                      :unit-price="page.monitoring.value?.billing?.unitPrice"
                       @save="(patch) => page.savePromptScope(prompt, patch)"
                     />
                     <template v-else-if="prompt.enabled">
                       <EngineAvatars
-                        v-if="promptEngines(prompt, page.monitoringTargets.value).length"
-                        :engines="promptEngines(prompt, page.monitoringTargets.value)"
+                        v-if="promptPlatforms(prompt, page.scopeTargets.value).length"
+                        :platforms="promptPlatforms(prompt, page.scopeTargets.value)"
                       />
                       <span
                         v-else-if="prompt.targetScope === 'custom'"
@@ -606,7 +625,7 @@ const groupOptions = computed(() => rows.value.filter((row) => row.groupId))
                           >
                           <DropdownMenuItem as-child>
                             <RouterLink
-                              :to="{ path: '/model-answer', query: { range: filters.preset, promptId: prompt.promptId, collectionScope: 'all', parentSnapshotToken: page.performance.data.value?.snapshotToken } }"
+                              :to="{ path: '/model-answer', query: { range: filters.preset, promptId: prompt.promptId, parentSnapshotToken: page.performance.data.value?.snapshotToken } }"
                             >
                               查看回答记录
                             </RouterLink>

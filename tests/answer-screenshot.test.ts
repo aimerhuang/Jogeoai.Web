@@ -15,7 +15,7 @@ import {
   SCREENSHOT_NOT_IMAGE_MESSAGE,
   type ScreenshotView,
 } from '@/views/ModelAnswer/screenshot'
-import { ANSWER_APP_SNAPSHOT, answerDetail, answerScreenshot } from './answer-records-fixture.mjs'
+import { ANSWER_SNAPSHOT, answerDetail, answerScreenshot } from './answer-records-fixture.mjs'
 import { deferred } from './fixtures'
 
 // 回答详情的长截图存证：三种状态的渲染、Blob URL 回收与在途请求取消、读图失败文案，
@@ -306,16 +306,16 @@ describe('详情区渲染', () => {
 })
 
 describe('预览夹具', () => {
-  type Detail = { checkId: string; provider: string; screenshot: ScreenshotView | null }
+  type Detail = { checkId: string; screenshot: ScreenshotView | null }
   const detail = (checkId: string) =>
-    answerDetail<Detail>(checkId, new URLSearchParams({ snapshotToken: ANSWER_APP_SNAPSHOT })).body
+    answerDetail<Detail>(checkId, new URLSearchParams({ snapshotToken: ANSWER_SNAPSHOT })).body
   const pngSize = (bytes: Buffer) => ({
     signature: bytes.subarray(0, 8).toString('hex'),
     width: bytes.readUInt32BE(16),
     height: bytes.readUInt32BE(20),
   })
 
-  it('App 回答依次为 stored、stored（窄长图）、pending、none、stored（读图 404），非 App 回答为 null', () => {
+  it('依次为 stored、stored（窄长图）、pending、none、stored（读图 404），没有存证能力的回答为 null', () => {
     expect(
       ['chk-app-01', 'chk-app-02', 'chk-app-03', 'chk-app-04', 'chk-app-05', 'chk-app-06'].map(
         (id) => detail(id).screenshot?.status,
@@ -331,7 +331,9 @@ describe('预览夹具', () => {
       url: '/api/v1/sites/brand-a/monitoring/records/chk-app-01/screenshot',
     })
     expect(detail('chk-app-02').screenshot).toMatchObject({ width: 360, height: 29800 })
-    expect(detail('chk-doubao-first').screenshot).toBeNull()
+    const none = detail('chk-doubao-first').screenshot
+    expect(none).toBeNull()
+    expect(screenshotDisplay({ status: 'succeeded', screenshot: none })).toBeNull()
   })
 
   it('读图返回程序生成的 PNG：尺寸、字节数与详情一致，带 ETag，If-None-Match 相同时 304', () => {
@@ -356,7 +358,7 @@ describe('预览夹具', () => {
     expect(Number(detail('chk-app-02').screenshot!.height)).toBeLessThanOrEqual(30000)
   })
 
-  it('pending、none、存证文件读不到、非 App 回答与不存在的回答读图 404', () => {
+  it('pending、none、存证文件读不到、没有存证能力与不存在的回答读图 404', () => {
     for (const id of ['chk-app-03', 'chk-app-04', 'chk-app-05', 'chk-doubao-first', 'missing'])
       expect(answerScreenshot(id), id).toMatchObject({
         status: 404,

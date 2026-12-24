@@ -121,7 +121,7 @@ const overdueError = computed(() =>
 
     <section class="flex flex-wrap items-start gap-2 rounded-xl border bg-card px-4 py-3">
       <Select v-model="kindModel">
-        <SelectTrigger class="w-36" aria-label="计划类型"><SelectValue /></SelectTrigger>
+        <SelectTrigger class="w-44" aria-label="计划类型"><SelectValue /></SelectTrigger>
         <SelectContent>
           <SelectItem :value="ALL">全部计划类型</SelectItem>
           <SelectItem v-for="kind in KINDS" :key="kind" :value="kind">

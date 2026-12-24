@@ -3,7 +3,6 @@
 import {
   checkReputationToken,
   registerReportSnapshot,
-  reportScopeMatches,
   isReputationToken,
   matchesReputationFilter,
   normalizeSentimentParam,
@@ -15,9 +14,24 @@ import {
 } from './reputation-fixture.mjs'
 import { crc32, deflateSync } from 'node:zlib'
 
-export const ANSWER_SNAPSHOT = 'answer-snap-fixture-2026-10'
-// App 口径单独建快照（与后端一致：旧令牌按签发范围读取）。
-export const ANSWER_APP_SNAPSHOT = 'answer-snap-fixture-app-2026-11'
+export const ANSWER_SNAPSHOT = 'v3.answer-snap-fixture'
+/** 平台合并之前签发的快照（v1. / v2.）：与后端一致，一律按过期处理（409 SNAPSHOT_EXPIRED）。 */
+const isLegacySnapshot = (token) => /^v[12]\./.test(token)
+/** 旧链接的采集渠道参数：后端忽略，不参与筛选也不报错。 */
+const LEGACY_KEYS = [
+  'collectionScope',
+  'provider',
+  'captureMode',
+  'channel',
+  'device',
+  'evidenceClass',
+]
+function withoutLegacyKeys(params) {
+  const next = new URLSearchParams(params)
+  for (const key of LEGACY_KEYS) next.delete(key)
+  return next
+}
+// provider / captureMode 是夹具内部的历史来源标记（决定来源概况与截图能力），不出现在接口响应里。
 const APP_PROVIDER = 'app_collector'
 const APP_CAPTURE_MODE = 'app'
 const PAGE_LIMIT_DEFAULT = 50
@@ -246,7 +260,7 @@ const SCENARIOS = [
     durationMs: 24100,
     resultQuality: { citations: { completeness: 'partial', truncatedCount: 4 } },
   },
-  // 元宝：未提及本品牌，只提竞品 → 0 分、排名不可用。
+  // 腾讯元宝：未提及本品牌，只提竞品 → 0 分、排名不可用。
   {
     checkId: 'chk-yuanbao-competitors',
     engine: 'tencent_yuanbao',
@@ -497,12 +511,22 @@ const FILLERS = Array.from({ length: 32 }, (_, index) => {
   }
 })
 
-// App 渠道的回答（provider=app_collector、captureMode=app）：旧口径单独筛选，新版全渠道默认包含。
-// 26 条，时间与默认来源的记录交错，覆盖全渠道及单一 App 渠道的游标翻页。
+// 同一批平台另一来源的回答：26 条，时间与其他记录交错。列表按平台合并，不区分来源。
 const APP_ENGINES = ['doubao', 'doubao', 'deepseek', 'tencent_yuanbao']
 // 长截图存证（迁移 086）：前 5 条依次为 stored（普通尺寸）、stored（接近 30000 像素高的窄图）、pending、none、
-// stored 但原图读不到（读图 404）；其余 App 回答为 none。非 App 回答的 screenshot 为 null（与后端一致）。
+// stored 但原图读不到（读图 404）；其余为 none。没有存证能力的来源 screenshot 为 null（与后端一致）。
 const APP_SCREENSHOTS = ['stored', 'stored-tall', 'pending', 'none', 'stored-missing']
+// 来源概况（citationSummary）：第 2 条平台没有给引用、第 3 条有来源但没读到（均为引用要求生效前的历史回答），
+// 第 4 条展示 10 条只取得 8 条，第 5 条平台不显示总数；其余为已读到。
+const APP_CITATIONS = {
+  1: { citations: [], citationSummary: { displayed: 0, usable: 0, status: 'absent' } },
+  2: { citations: [], citationSummary: { displayed: null, usable: 0, status: 'unreadable' } },
+  3: {
+    citations: citationsFrom(8, 3),
+    citationSummary: { displayed: 10, usable: 8, status: 'read' },
+  },
+  4: { citationSummary: { displayed: null, usable: 2, status: 'read' } },
+}
 const APP_RECORDS = Array.from({ length: 26 }, (_, index) => {
   const [promptId, promptSnapshot, tags] = FILLER_PROMPTS[index % FILLER_PROMPTS.length]
   const mentioned = index % 2 === 0
@@ -530,6 +554,7 @@ const APP_RECORDS = Array.from({ length: 26 }, (_, index) => {
     tags,
     durationMs: 42000 + index * 211,
     screenshot: APP_SCREENSHOTS[index] ?? 'none',
+    ...APP_CITATIONS[index],
   }
 })
 
@@ -736,23 +761,20 @@ const RECORDS = [...SCENARIOS, ...FILLERS, ...REPUTATION_RAW_RECORDS, ...APP_REC
 
 // ---------- 视图 ----------
 
-// 渠道由 Provider 推导（与后端同一规则）。
-const channelOf = (record) =>
-  record.provider === APP_PROVIDER
-    ? 'app'
-    : record.provider === 'domestic_collector'
-      ? 'web'
-      : 'api'
+/** 来源概况：国外平台与没有引用证据的历史回答为 unknown，其余为已读到。 */
+function citationSummary(record) {
+  if (record.citationSummary) return record.citationSummary
+  const usable = record.citations.length
+  if (record.provider !== APP_PROVIDER) return { displayed: null, usable, status: 'unknown' }
+  return { displayed: usable + record.sourcesWithoutUrl.length, usable, status: 'read' }
+}
 function listRow(record) {
   const summary = record.text.trim()
   return {
     checkId: record.checkId,
     capturedAt: record.capturedAt,
     displayName: record.engine,
-    provider: record.provider,
-    captureMode: record.captureMode,
-    channel: channelOf(record),
-    device: record.provider === 'cloro' ? record.device ?? 'desktop' : null,
+    platformKey: record.engine,
     engine: record.engine,
     modelVersion: record.modelVersion,
     modelVersionUnavailable: record.modelVersion === null,
@@ -776,6 +798,7 @@ function listRow(record) {
     collectionElapsedMs: record.durationMs,
     providerRetries: 0,
     citationCount: record.citations.length,
+    citationSummary: citationSummary(record),
     queryAvailability: record.queryAvailability,
     detailsPath: `/api/v1/visibility-checks/${record.checkId}`,
     mentionState: record.mentionState,
@@ -791,10 +814,7 @@ function detailView(record, matchesListFilters) {
     runId: 'run-1',
     promptId: record.promptId,
     promptSnapshot: record.promptSnapshot,
-    provider: record.provider,
-    captureMode: record.captureMode,
-    channel: channelOf(record),
-    device: record.provider === 'cloro' ? record.device ?? 'desktop' : null,
+    platformKey: record.engine,
     engine: record.engine,
     modelVersion: record.modelVersion,
     answerMode: record.answerMode,
@@ -808,10 +828,7 @@ function detailView(record, matchesListFilters) {
     citations: record.citations,
     sourcesWithoutUrl: record.sourcesWithoutUrl ?? [],
     screenshot: screenshotView(record),
-    app: record.provider === APP_PROVIDER ? {
-      citationsStatus: 'read', citationsTotal: record.citations.length + record.sourcesWithoutUrl.length,
-      citationsWithUrl: record.citations.length, sourcesWithoutUrlTruncated: false, citationsPartial: false,
-    } : null,
+    citationSummary: citationSummary(record),
     capturedAt: record.capturedAt,
     durationMs: record.durationMs,
     errorCode: record.errorCode ?? null,
@@ -840,7 +857,7 @@ function detailView(record, matchesListFilters) {
 }
 /** 口碑夹具在这些回答上现算聚合，下钻列表与口碑页计数一致。 */
 export const answerRecordList = () => RECORDS
-const meta = (snapshotToken = ANSWER_SNAPSHOT, collectionScope) => ({
+const meta = (snapshotToken, engines) => ({
   snapshotToken,
   asOf: new Date().toISOString(),
   dataUpdatedAt: new Date().toISOString(),
@@ -854,7 +871,7 @@ const meta = (snapshotToken = ANSWER_SNAPSHOT, collectionScope) => ({
   analysisWatermark: 1,
   arrivalWatermark: 1,
   expiresAt: new Date(Date.now() + 900000).toISOString(),
-  filters: { collectionScope },
+  filters: { engines },
   metricVersion: 'v1',
   subjectConfigVersion: 3,
 })
@@ -898,7 +915,7 @@ function requireSnapshot(params, required) {
     if (required) throw error(400, 'SNAPSHOT_REQUIRED', '需要列表快照令牌。')
     return ANSWER_SNAPSHOT
   }
-  if (token === ANSWER_SNAPSHOT || token === ANSWER_APP_SNAPSHOT) return token
+  if (token === ANSWER_SNAPSHOT) return token
   if (isReputationToken(token)) {
     // 详情只校验令牌有效，不比对筛选（后端详情不接受筛选键）。
     const checked = checkReputationToken(token, params, !required)
@@ -932,20 +949,15 @@ function termPolarityParam(params, term) {
   return termPolarity
 }
 
-// 与后端 AnalyticsController.Filter 的共享筛选键 + 本路由的 cursor/limit/search/mention 一致；其他键 400。
+// 与后端 AnalyticsController.Filter 的共享筛选键 + 本路由的 cursor/limit/search/mention 一致；渠道参数忽略，其他键 400。
 const RECORD_KEYS = new Set([
-  'collectionScope',
   'parentSnapshotToken',
-  'device',
   'from',
   'to',
   'timeZone',
-  'provider',
   'engine',
   'country',
   'locale',
-  'captureMode',
-  'evidenceClass',
   'promptId',
   'promptVersionId',
   'tag',
@@ -984,33 +996,25 @@ const citesDomain = (record, host) =>
 /** 后端 AnalyticsQueryStore.HiddenRecordStatuses：回答记录列表恒排除的检测状态。 */
 const HIDDEN_RECORD_STATUSES = new Set(['failed', 'cancelled'])
 /** GET /sites/brand-a/monitoring/records → { status, body }。 */
-export function answerRecords(params) {
+export function answerRecords(query) {
   try {
+    let params = withoutLegacyKeys(query)
     for (const key of params.keys())
       if (!RECORD_KEYS.has(key)) throw error(400, 'INVALID_FILTER', `不支持的筛选参数：${key}。`)
     let snapshot = requireSnapshot(params, false)
     const baseToken = params.get('snapshotToken') || params.get('parentSnapshotToken')
     const base = baseToken && checkReputationToken(baseToken, params, false)?.entry?.query
-    const scope = params.get('collectionScope') ?? (base ? base.get('collectionScope') : null)
+    if (isLegacySnapshot(params.get('parentSnapshotToken') ?? ''))
+      throw error(409, 'SNAPSHOT_EXPIRED', '快照已过期，请重新查询。')
     if (base) {
-      params = new URLSearchParams(params)
-      for (const key of ['from', 'to', 'timeZone', 'collectionScope', 'device', 'provider', 'engine', 'captureMode', 'promptId', 'tag']) {
+      for (const key of ['from', 'to', 'timeZone', 'engine', 'promptId', 'tag']) {
         if (!params.has(key)) for (const value of base.getAll(key)) params.append(key, value)
       }
     }
     const { sentiment, term, termPolarity } = reputationParams(params)
-    const device = params.get('device')
     const engines = multi(params, 'engine')
-    const providers = multi(params, 'provider')
-    const captureModes = multi(params, 'captureMode')
-    // 旧版默认来源和 App 各自签发令牌。
-    if (!params.has('collectionScope') && captureModes.length > 1 && captureModes.includes(APP_CAPTURE_MODE))
-      throw error(400, 'INVALID_FILTER', '采集模式 app 不能与其他采集模式出现在同一个筛选里。')
-    const appScope = captureModes.includes(APP_CAPTURE_MODE)
-    const expected = appScope ? ANSWER_APP_SNAPSHOT : ANSWER_SNAPSHOT
-    if (!params.get('snapshotToken')) snapshot = scope ? registerReportSnapshot(params) : expected
-    else if ([ANSWER_SNAPSHOT, ANSWER_APP_SNAPSHOT].includes(snapshot) && (scope || snapshot !== expected))
-      throw error(400, 'INVALID_FILTER', '筛选与快照不匹配。')
+    // 没有快照时签发一份。
+    if (!params.get('snapshotToken')) snapshot = registerReportSnapshot(params)
     const promptIds = multi(params, 'promptId')
     const statuses = multi(params, 'status')
     const tags = multi(params, 'tag')
@@ -1025,13 +1029,9 @@ export function answerRecords(params) {
       return (
         // 与后端一致：列表从不返回采集失败与未采集/已取消的检测（按 id 的详情仍可读）。
         !HIDDEN_RECORD_STATUSES.has(record.status) &&
-        (!device || (record.device === 'android') === (device === 'android')) &&
         captured >= from &&
         captured < to &&
         (!engines.length || engines.includes(record.engine)) &&
-        (scope ? reportScopeMatches(record, scope) : appScope === (record.provider === APP_PROVIDER)) &&
-        (!providers.length || providers.includes(record.provider)) &&
-        (!captureModes.length || captureModes.includes(record.captureMode)) &&
         (!promptIds.length || promptIds.includes(record.promptId)) &&
         matchesReputationFilter(record, sentiment, term, termPolarity) &&
         (!statuses.length || statuses.includes(record.status)) &&
@@ -1043,11 +1043,7 @@ export function answerRecords(params) {
     })
     // 游标绑定原始筛选值；缺省的 from/to 按空串参与，避免 Date.now() 让同一页的游标失效。
     const cursorScope = JSON.stringify({
-      collectionScope: scope,
-      device,
       engines,
-      providers,
-      captureModes,
       promptIds,
       sentiment,
       term,
@@ -1065,7 +1061,7 @@ export function answerRecords(params) {
     return {
       status: 200,
       body: {
-        meta: meta(snapshot, scope),
+        meta: meta(snapshot, engines),
         items,
         nextCursor:
           offset + limit < filtered.length ? encodeCursor(snapshot, cursorScope, offset + limit) : null,
@@ -1105,14 +1101,7 @@ export function answerDetail(checkId, params) {
     if (!record) throw error(404, 'RESOURCE_NOT_FOUND', '资源不存在。')
     const search = normalizeSearch(params.get('search'))
     const mention = normalizeMention(params.get('mention'))
-    // 快照的来源口径也参与判断：用默认来源的快照看 App 回答（或反过来）不算在筛选结果里。
-    const token = params.get('snapshotToken')
-    const scope = checkReputationToken(token, params, false)?.entry?.filter.collectionScope
-    const appSnapshot = token === ANSWER_APP_SNAPSHOT
-    const matches =
-      matchesSearch(record, search) &&
-      matchesMention(record, mention) &&
-      (scope ? reportScopeMatches(record, scope) : appSnapshot === (record.provider === APP_PROVIDER))
+    const matches = matchesSearch(record, search) && matchesMention(record, mention)
     return { status: 200, body: detailView(record, matches) }
   } catch (failure) {
     if (failure.status) return failure
@@ -1196,7 +1185,7 @@ function screenshotView(record) {
 }
 /**
  * GET /sites/brand-a/monitoring/records/{checkId}/screenshot → { status, body, headers }：stored 时 body 是 PNG 字节（Buffer），
- * 其余为 JSON 错误体。与后端一致：不需要快照；不是 App 回答、没有存证或文件读不到 404；If-None-Match 等于 ETag 时 304。
+ * 其余为 JSON 错误体。与后端一致：不需要快照；没有存证或文件读不到 404；If-None-Match 等于 ETag 时 304。
  * 有意偏差：后端路由要求 checkId 是 GUID，夹具 ID 不是。
  */
 export function answerScreenshot(checkId, ifNoneMatch) {
@@ -1217,57 +1206,37 @@ export function answerScreenshot(checkId, ifNoneMatch) {
 
 // ---------- 任务透视（monitoring/task-status） ----------
 
-// 与后端 AnalyticsController.TaskStatusQueryKeys 一致：只接受来源维度与时间窗口，其他键（快照、search、mention、tag …）400。
-const TASK_STATUS_KEYS = new Set([
-  'engine',
-  'provider',
-  'device',
-  'collectionScope',
-  'captureMode',
-  'evidenceClass',
-  'from',
-  'to',
-  'timeZone',
-])
-// 实时计数（按平台身份）：豆包 API 与 App 有排队 / 执行 / 解析中的任务（active=true），
-// DeepSeek 网页只有执行中与口碑判定，元宝、ChatGPT、Gemini 全为 0（选这些页签时 active=false）。
+// 只接受模型与时间窗口；渠道参数忽略，其他键（快照、search、mention、tag …）400。
+const TASK_STATUS_KEYS = new Set(['engine', 'from', 'to', 'timeZone'])
+// 实时计数（按平台）：豆包有排队 / 执行 / 解析中的任务（active=true），
+// DeepSeek 只有执行中与口碑判定，腾讯元宝、ChatGPT、Gemini 全为 0（选这些平台时 active=false）。
 // mentions / reputation 为两段解析各自的数量，both 为同时缺两段的回答数（analyzing 按回答去重）。
 const TASK_STATUS_LIVE = [
-  { provider: 'doubao_api', engine: 'doubao', captureMode: 'api', queued: 3, running: 1, mentions: 2, reputation: 2, both: 1 },
-  { provider: 'domestic_collector', engine: 'deepseek', captureMode: 'scraped', queued: 0, running: 2, mentions: 0, reputation: 1, both: 0 },
-  { provider: APP_PROVIDER, engine: 'doubao', captureMode: APP_CAPTURE_MODE, queued: 4, running: 1, mentions: 1, reputation: 0, both: 0 },
+  { engine: 'doubao', queued: 7, running: 2, mentions: 3, reputation: 2, both: 1 },
+  { engine: 'deepseek', queued: 0, running: 2, mentions: 0, reputation: 1, both: 0 },
 ]
-// App 到截止时间仍未采集（cancelled）的检测：列表不返回，只在任务透视的区间计数里出现。
+// 到截止时间仍未采集（cancelled）的检测：列表不返回，只在任务透视的区间计数里出现。
 const TASK_STATUS_NOT_COLLECTED = [
-  { provider: APP_PROVIDER, engine: 'doubao', captureMode: APP_CAPTURE_MODE, daysAgo: 2 },
-  { provider: APP_PROVIDER, engine: 'deepseek', captureMode: APP_CAPTURE_MODE, daysAgo: 12 },
+  { engine: 'doubao', daysAgo: 2 },
+  { engine: 'deepseek', daysAgo: 12 },
 ]
 /**
  * GET /sites/brand-a/monitoring/task-status → { status, body }。
- * 实时三项只随模型 / 平台 / 采集范围变化；已完成、失败、App 未采集按 from/to 统计（与列表同一批回答，不受搜索与提及影响）。
+ * 实时三项只随模型变化；已完成、失败、未采集按 from/to 统计（与列表同一批回答，不受搜索与提及影响）。
  * options.arrivals：冒烟服务模拟的新到达回答数，只在窗口终点不早于当前时间时计入已完成（用于演示「有 N 条新回答」）。
  */
-export function answerTaskStatus(params, options = {}) {
+export function answerTaskStatus(query, options = {}) {
   try {
+    const params = withoutLegacyKeys(query)
     for (const key of params.keys())
       if (!TASK_STATUS_KEYS.has(key)) throw error(400, 'INVALID_FILTER', `不支持的筛选参数：${key}。`)
-    const scope = params.get('collectionScope')
-    const device = params.get('device')
     const engines = multi(params, 'engine')
-    const providers = multi(params, 'provider')
-    const captureModes = multi(params, 'captureMode')
-    const appScope = captureModes.includes(APP_CAPTURE_MODE)
-    const matches = (row) =>
-      (!engines.length || engines.includes(row.engine)) &&
-      (scope ? reportScopeMatches(row, scope) : appScope === (row.provider === APP_PROVIDER)) &&
-      (!providers.length || providers.includes(row.provider)) &&
-      (!captureModes.length || captureModes.includes(row.captureMode))
+    const matches = (row) => !engines.length || engines.includes(row.engine)
     const now = Date.now()
     const to = params.get('to') ? Date.parse(params.get('to')) : now
     const from = params.get('from') ? Date.parse(params.get('from')) : to - 30 * DAY
     const inWindow = (time) => time >= from && time < to
-    // 实时计数没有设备维度的样本：Cloro 安卓筛选下全为 0。
-    const live = TASK_STATUS_LIVE.filter((row) => device !== 'android' && matches(row))
+    const live = TASK_STATUS_LIVE.filter(matches)
     const sum = (key) => live.reduce((total, row) => total + row[key], 0)
     const queued = sum('queued')
     const running = sum('running')
@@ -1277,12 +1246,11 @@ export function answerTaskStatus(params, options = {}) {
     const windowed = RECORDS.filter(
       (record) =>
         matches(record) &&
-        (!device || (record.device === 'android') === (device === 'android')) &&
         inWindow(Date.parse(record.capturedAt)),
     )
     const arrivals = queued + running > 0 && to >= now - 60000 ? Math.max(0, options.arrivals ?? 0) : 0
     const notCollected = TASK_STATUS_NOT_COLLECTED.filter(
-      (row) => device !== 'android' && matches(row) && inWindow(Date.parse(capturedAt(row.daysAgo))),
+      (row) => matches(row) && inWindow(Date.parse(capturedAt(row.daysAgo))),
     ).length
     return {
       status: 200,
@@ -1300,6 +1268,79 @@ export function answerTaskStatus(params, options = {}) {
   } catch (failure) {
     if (failure.status) return failure
     throw failure
+  }
+}
+
+// ---------- 采集完成度（collection-coverage） ----------
+
+const coverageCounts = (overrides = {}) => ({
+  expected: 0,
+  succeeded: 0,
+  inProgress: 0,
+  failed: 0,
+  notGenerated: 0,
+  notYetScheduled: 0,
+  ...overrides,
+})
+const coverageMissing = (status, ...reasonCodes) =>
+  reasonCodes.map((reasonCode, index) => ({ promptId: `p${index + 1}`, status, reasonCode }))
+const DONE = { counts: coverageCounts({ expected: 4, succeeded: 4 }) }
+const UNSCHEDULED = { counts: coverageCounts() }
+/** 场景 → 豆包（App 为主）、Kimi（网页端为主）、ChatGPT（国外）三个平台的计数与缺失清单。 */
+const COVERAGE_CASES = {
+  done: [DONE, DONE, DONE],
+  credit: [
+    DONE,
+    {
+      counts: coverageCounts({ expected: 4, succeeded: 2, notGenerated: 2 }),
+      missing: coverageMissing('not_generated', 'NOT_COLLECTED_CREDIT', 'NOT_COLLECTED_CREDIT'),
+    },
+    DONE,
+  ],
+  not_started: [UNSCHEDULED, UNSCHEDULED, UNSCHEDULED],
+  paused: [DONE, UNSCHEDULED, UNSCHEDULED],
+  no_platforms: [UNSCHEDULED, UNSCHEDULED, UNSCHEDULED],
+  missing: [
+    {
+      counts: coverageCounts({ expected: 4, succeeded: 1, failed: 3 }),
+      missing: coverageMissing(
+        'failed',
+        'NOT_COLLECTED_CITATIONS',
+        'NOT_COLLECTED_CITATIONS',
+        'NOT_COLLECTED_FAILED',
+      ),
+    },
+    {
+      counts: coverageCounts({ expected: 4, succeeded: 1, failed: 2, notGenerated: 1 }),
+      missing: [
+        ...coverageMissing('failed', 'NOT_COLLECTED_CITATIONS', 'NOT_COLLECTED_CAPACITY'),
+        ...coverageMissing('not_generated', null),
+      ],
+    },
+    DONE,
+  ],
+  waiting: [DONE, { counts: coverageCounts({ expected: 4, notYetScheduled: 4 }) }, DONE],
+  running: [DONE, { counts: coverageCounts({ expected: 4, succeeded: 3, inProgress: 1 }) }, DONE],
+}
+/** GET /sites/brand-a/collection-coverage 的响应体；scenario 取 COVERAGE_CASES 的键，未知时按 done。 */
+export function answerCoverage(scenario = 'done') {
+  const rows = COVERAGE_CASES[scenario] ?? COVERAGE_CASES.done
+  return {
+    generatedAt: new Date().toISOString(),
+    state: ['not_started', 'paused'].includes(scenario) ? scenario : 'active',
+    localDate: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
+    timeZone: 'Asia/Shanghai',
+    estimatedBackfillCredits: null,
+    platforms: ['doubao', 'kimi', 'chatgpt'].map((platformKey, index) => ({
+      platformKey,
+      group: platformKey === 'chatgpt' ? 'global' : 'domestic',
+      available: scenario !== 'no_platforms',
+      cycleStartsAt: null,
+      cycleEndsAt: null,
+      excludedPrompts: [],
+      missing: [],
+      ...rows[index],
+    })),
   }
 }
 

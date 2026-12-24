@@ -4,6 +4,7 @@ import {
   canBackfill,
   channelRows,
   cloroStatus,
+  domesticState,
   maskedHint,
   modelGroups,
   modelState,
@@ -77,24 +78,36 @@ export function createModelConfigContext() {
 
 /** 各 Tab 共用的派生数据：分组、综合状态、待处理清单。 */
 function deriveRows(page: ModelConfigPage) {
-  const { answers, cloro, pool, visibility, channels, research, articleModels } = page
+  const { answers, cloro, pool, visibility, channels, research, articleModels, routes } = page
   // 分组、顺序与名称来自可见性接口；接口不可用时按后端目录兜底，只为继续展示连接配置。
   const groups = computed(() =>
     modelGroups(visibility.data?.migrated ? visibility.data.items : null),
   )
   const visibleOf = (row: ModelRow) => (row.visibility ? row.visibility.enabled : null)
+  /** 主备设置；没有读到（加载中、失败、未迁移）时为 null。 */
+  const routeList = computed(() => (routes.data?.migrated ? routes.data.platforms : null))
+  const routesUnread = computed(() =>
+    routes.error ? '读取失败' : routes.data?.migrated === false ? '待迁移' : '读取中',
+  )
   const domestic = computed(() =>
     groups.value.domestic.map((row) => {
+      const route = routeList.value?.find((item) => item.platformKey === row.engine) ?? null
       const source = row.answerId ? answers[row.answerId] : null
       const settings = source?.data ?? null
-      const connection = settings ? answerStatus(settings) : null
       return {
         ...row,
         source,
         settings,
-        connection,
+        official: source
+          ? { status: settings ? answerStatus(settings) : null, error: source.error }
+          : null,
         hint: maskedHint(settings?.credentialHint),
-        state: modelState({ visible: visibleOf(row), hasConnection: !!row.answerId, connection }),
+        route,
+        state: domesticState({
+          visible: visibleOf(row),
+          route,
+          unread: routeList.value ? '未设置' : routesUnread.value,
+        }),
       }
     }),
   )
@@ -102,11 +115,7 @@ function deriveRows(page: ModelConfigPage) {
   const international = computed(() =>
     groups.value.international.map((row) => ({
       ...row,
-      state: modelState({
-        visible: visibleOf(row),
-        hasConnection: true,
-        connection: cloroState.value,
-      }),
+      state: modelState({ visible: visibleOf(row), connection: cloroState.value }),
     })),
   )
   const channelList = computed(() =>
@@ -121,6 +130,11 @@ function deriveRows(page: ModelConfigPage) {
   const issues = computed(() =>
     overviewIssues({
       domestic: domestic.value,
+      routesError: routes.error,
+      // 未执行 060 时没有开关，后端视同开启。
+      apiChannelOpen:
+        channels.data?.migrated === false ||
+        channelList.value.some((row) => row.channel === 'api' && row.view.enabled),
       internationalVisible: international.value.some((row) => row.state.key !== 'off'),
       cloro: { status: cloroState.value, error: cloro.error },
       article: { data: articleModels.data, error: articleModels.error },
@@ -129,7 +143,23 @@ function deriveRows(page: ModelConfigPage) {
       visibilityError: visibility.error,
     }),
   )
-  return { domestic, international, cloroState, channelList, functions, issues }
+  /** 关闭紧急开关的影响范围：没有在全系统关闭的平台。 */
+  const closableRoutes = computed(
+    () =>
+      routeList.value?.filter((route) =>
+        domestic.value.some((row) => row.route === route && row.state.key !== 'off'),
+      ) ?? null,
+  )
+  return {
+    domestic,
+    international,
+    cloroState,
+    channelList,
+    functions,
+    issues,
+    routeList,
+    closableRoutes,
+  }
 }
 
 const key: InjectionKey<ReturnType<typeof createModelConfigContext>> = Symbol('model-config')

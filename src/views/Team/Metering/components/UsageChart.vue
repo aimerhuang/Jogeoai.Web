@@ -67,7 +67,7 @@ const option = computed(() => ({
     itemHeight: 10,
     textStyle: { color: CHART_LEGEND_TEXT },
   },
-  grid: { left: 48, right: 16, top: 40, bottom: 32 },
+  grid: { left: 48, right: 16, top: 56, bottom: 32 },
   xAxis: {
     type: 'category',
     data: props.dates,

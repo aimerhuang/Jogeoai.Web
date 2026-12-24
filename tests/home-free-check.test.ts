@@ -259,6 +259,8 @@ it('首页区块、实际的平台标识与回看入口都能渲染，首屏不�
     expect(text).toContain(platform)
   expect(html).toContain(`href="/check/${token}"`)
   expect(text).toContain('品牌甲 vs 品牌乙')
+  expect(text).toContain('向当前可用的 AI 平台排队发起真实采集')
+  expect(text).not.toContain('AI App')
   expect(html).not.toContain('id="check-brandName"')
   expect(text).not.toMatch(/(?:\d+|几|数)\s*(?:秒|分钟|小时)|客户评价|客户见证/)
   // 极简化：删除的操作提示与重复区块不再出现

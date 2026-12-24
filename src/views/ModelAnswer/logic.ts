@@ -1,12 +1,16 @@
-import { collectionScope, type CollectionScope } from '@/utils/collectionScope'
 import { TAG_BASE, tagClass } from '@/components/common/tag'
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
-import type { MonitoringDetailParams, MonitoringRecordsParams } from '@/api/answer'
+import type {
+  CitationSummary,
+  MonitoringAnswerDetail as DetailView,
+  MonitoringDetailParams,
+  MonitoringRecord as RecordView,
+  MonitoringRecordsParams,
+} from '@/api/answer'
 import type { Schema } from '@/types'
 import { safeHttpUrl } from '@/utils/answer'
 import { canonicalHostInput } from '@/utils/citationDomains'
-import { collectionMethodLabel } from '@/utils/modelGroup'
-import { resolveModelName } from '@/utils/modelName'
+import { MODEL_GROUP_LABEL, modelGroupOf } from '@/utils/modelGroup'
 import type { CitationWindow } from '@/utils/window'
 import {
   isSentimentState,
@@ -24,8 +28,6 @@ import {
   type RangeSelection,
 } from '@/views/Insights/logic'
 
-type RecordView = Schema<'MonitoringRecordView'>
-type DetailView = Schema<'MonitoringAnswerDetailView'>
 type BrandMetrics = Schema<'CheckBrandMetrics'>
 type Mention = Schema<'MentionEvidenceView'>
 
@@ -42,8 +44,6 @@ export const MENTION_OPTIONS: { value: MentionFilter; label: string }[] = [
 ]
 
 export interface AnswerFilters {
-  /** 只来自报表下钻链接（与父快照同口径，只会是 all）；旧链接的其他渠道取值与 device 被忽略。 */
-  collectionScope?: CollectionScope
   /** 所选模型（engine 代码，可多个）；空数组表示全部模型。 */
   engines: string[]
   range: RangeSelection
@@ -56,9 +56,6 @@ export interface AnswerFilters {
   // ---------- 来自品牌口碑页的下钻（均可为空；清除「来自」标签时一起清掉） ----------
   /** 监测问题 ID（promptId，可多个）。 */
   promptIds: string[]
-  /** 口碑平台卡片的接入方 / 采集方式（engine 沿用上方所选模型），作为隐藏条件保证条数与卡片一致；空串表示不限。 */
-  provider: string
-  captureMode: string
   /** 口碑判定状态；空串表示全部。 */
   sentiment: SentimentState | ''
   /** 印象词规范化词键。 */
@@ -82,8 +79,6 @@ export const EMPTY_FILTERS: AnswerFilters = {
   tags: [],
   citedDomain: '',
   promptIds: [],
-  provider: '',
-  captureMode: '',
   sentiment: '',
   term: '',
   termPolarity: '',
@@ -97,8 +92,6 @@ export function hasReputationScope(filters: AnswerFilters): boolean {
     !!filters.origin ||
     !!filters.sentiment ||
     !!filters.term ||
-    !!filters.provider ||
-    !!filters.captureMode ||
     filters.promptIds.length > 0
   )
 }
@@ -114,10 +107,6 @@ export function reputationScopeDetail(filters: AnswerFilters): string {
         ? `印象词：${filters.term}（以${POLARITY_META[filters.termPolarity].label}出现）`
         : `印象词：${filters.term}`,
     )
-  if (filters.provider || filters.captureMode)
-    parts.push(
-      `平台：${resolveModelName(filters.engines[0] ?? null)}（${collectionMethodLabel(filters.provider, filters.captureMode)}）`,
-    )
   if (filters.promptIds.length) parts.push(`监测问题 ${filters.promptIds.length} 个`)
   if (filters.snapshotToken) parts.push('沿用口碑页快照')
   return parts.join(' · ')
@@ -128,8 +117,6 @@ export function clearReputationScope(filters: AnswerFilters): AnswerFilters {
   return {
     ...filters,
     promptIds: [],
-    provider: '',
-    captureMode: '',
     sentiment: '',
     term: '',
     termPolarity: '',
@@ -169,9 +156,6 @@ export function filtersToQuery(filters: AnswerFilters, checkId = ''): LocationQu
   if (filters.search) query.q = filters.search
   if (filters.tags.length) query.tag = [...filters.tags]
   if (filters.citedDomain) query.citedDomain = filters.citedDomain
-  if (filters.collectionScope) query.collectionScope = filters.collectionScope
-  if (filters.provider) query.provider = filters.provider
-  if (filters.captureMode) query.captureMode = filters.captureMode
   if (filters.promptIds.length) query.promptId = [...filters.promptIds]
   if (filters.sentiment) query.sentiment = filters.sentiment
   if (filters.term) query.term = filters.term
@@ -214,13 +198,10 @@ export function filtersFromQuery(query: LocationQuery | Record<string, unknown>)
       promptIds: queryList(query.promptId)
         .flatMap((value) => value.split(','))
         .filter(Boolean),
-      collectionScope: collectionScope(query.collectionScope),
       ...(typeof query.windowStart === 'string' && typeof query.windowEnd === 'string' &&
         Date.parse(query.windowEnd) > Date.parse(query.windowStart) &&
         { windowStart: query.windowStart, windowEnd: query.windowEnd }),
       ...(reportEngines.length > 0 && { reportEngines }),
-      provider: queryText(query.provider, 64),
-      captureMode: queryText(query.captureMode, 32),
       sentiment: isSentimentState(query.sentiment) ? query.sentiment : '',
       term,
       termPolarity: term && isTermPolarity(query.termPolarity) ? query.termPolarity : '',
@@ -256,9 +237,6 @@ export function buildRecordsParams(
   if (filters.search) params.search = filters.search
   if (filters.tags.length) params.tag = [...filters.tags]
   if (filters.citedDomain) params.citedDomain = filters.citedDomain
-  if (filters.collectionScope) params.collectionScope = filters.collectionScope
-  if (filters.provider) params.provider = [filters.provider]
-  if (filters.captureMode) params.captureMode = [filters.captureMode]
   if (filters.promptIds.length) params.promptId = [...filters.promptIds]
   if (filters.sentiment) params.sentiment = filters.sentiment
   if (filters.term) params.term = filters.term
@@ -558,29 +536,47 @@ export function searchQueryLabel(
 }
 
 /**
- * 来源数量说明：有展示条目时就是展示的条数。没有条目时，App 回答按 App 的读取状态；其他回答按
- * resultQuality.citations.availability 区分上游确认无来源（empty）、平台不公开来源（not_exposed）
- * 和状态未知（unknown 或历史缺失）。
+ * 来源数量说明：有展示条目时就是展示的条数。没有条目时按来源概况区分平台没有给引用、有来源但没读到和已读到的条数；
+ * 概况未知（国外平台、历史回答）时沿用 resultQuality.citations.availability：上游确认无来源（empty）、
+ * 平台不公开来源（not_exposed）和状态未知（unknown 或历史缺失）。
  */
 export function sourceCountLabel(
-  app: Schema<'AppAnswerView'> | null | undefined,
-  displayed: number,
-  webTotal?: number | string | null,
+  rows: number,
+  summary: CitationSummary | null | undefined,
   availability?: string | null,
 ): string {
-  if (displayed > 0) return `${displayed} 条来源`
-  if (app) {
-    if (app.citationsStatus === 'unreadable') return '来源读取失败'
-    if (app.citationsStatus === 'not_declared') return '平台未提供来源信息'
-    if (app.citationsStatus === 'absent') return '无引用来源'
-    const total = toCount(app.citationsTotal ?? webTotal)
-    if (total === null) return '未返回来源'
-    return total === 0 ? '无引用来源' : `${total} 条来源`
+  if (rows > 0) return `${rows} 条来源`
+  if (summary?.status === 'absent') return '无引用来源'
+  if (summary?.status === 'unreadable') return '来源读取失败'
+  if (summary?.status === 'read') {
+    const total = toCount(summary.displayed ?? summary.usable)
+    return total ? `${total} 条来源` : '无引用来源'
   }
-  const total = toCount(webTotal)
-  if (availability === 'empty' || total === 0) return '无引用来源'
+  if (availability === 'empty') return '无引用来源'
   if (availability === 'not_exposed') return '平台未公开来源'
-  return total === null ? '来源状态未知' : `${total} 条来源`
+  return '来源状态未知'
+}
+
+/**
+ * 列出的来源不完整时的说明：平台展示的条数大于可用条数表示没有取全；没有大于却列不满，是来源较多只保留了一部分；
+ * 有来源没读到时另作说明。完整时为 null。没有链接的来源也在列表里，逐条标注「无链接」。
+ */
+export function sourceShortfallText(
+  rows: number,
+  summary: CitationSummary | null | undefined,
+): string | null {
+  if (!rows || !summary) return null
+  const displayed = toCount(summary.displayed)
+  if (displayed !== null && displayed > rows)
+    return displayed > (toCount(summary.usable) ?? 0)
+      ? `模型共引用 ${displayed} 条来源，以下是已取得的 ${rows} 条。`
+      : `来源较多，此处保留了 ${rows} 条，共 ${displayed} 条。`
+  return summary.status === 'unreadable' ? '部分来源读取失败，以下为已取得的资料。' : null
+}
+
+/** 「采集详情」的模型类别：国内大模型 / 国外大模型。 */
+export function modelCategory(engine: string | null | undefined): string {
+  return MODEL_GROUP_LABEL[modelGroupOf(engine)]
 }
 
 export function citationTitle(citation: Schema<'AnalysisCitationView'>): string {

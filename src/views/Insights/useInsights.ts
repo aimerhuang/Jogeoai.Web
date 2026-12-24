@@ -1,5 +1,5 @@
 import { ref, watch } from 'vue'
-import { withoutLegacyScope } from '@/utils/collectionScope'
+import { withoutLegacyQuery } from '@/utils/legacyQuery'
 import { useRoute, useRouter } from 'vue-router'
 import { analyticsApi } from '@/api/visibility'
 import {
@@ -42,7 +42,7 @@ export function useInsights() {
     void router.replace({ query: filtersToQuery(filters.value) })
   // 旧链接里的渠道 / 设备参数被忽略：初始化时从地址栏移除（下方 watch 只在筛选变化时写入）。
   else {
-    const cleaned = withoutLegacyScope(route.query, ['collectionScope'])
+    const cleaned = withoutLegacyQuery(route.query)
     if (cleaned) void router.replace({ query: cleaned })
   }
   const reloadStamp = ref(0)

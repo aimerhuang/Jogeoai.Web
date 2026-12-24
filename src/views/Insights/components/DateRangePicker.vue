@@ -25,7 +25,15 @@ import {
 } from '../logic'
 
 /** 日期范围：快捷项立即生效；日历选择起止日期后点「应用」。日期均为品牌时区的当地日期。 */
-const props = defineProps<{ modelValue: RangeSelection; timeZone?: string }>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: RangeSelection
+    timeZone?: string
+    /** 可选的最大跨度；超过它的快捷项不显示。 */
+    maxDays?: number
+  }>(),
+  { timeZone: undefined, maxDays: MAX_RANGE_DAYS },
+)
 const emit = defineEmits<{ 'update:modelValue': [value: RangeSelection] }>()
 
 const open = ref(false)
@@ -37,6 +45,7 @@ const dates = computed(() => rangeDates(props.modelValue, props.timeZone))
 const label = computed(() =>
   formatRangeLabel(dates.value.from, dates.value.to, todayDate.value.year),
 )
+const presets = computed(() => PRESETS.filter((item) => item.days <= props.maxDays))
 const activePreset = computed(() =>
   isCustomRange(props.modelValue) ? null : props.modelValue.preset,
 )
@@ -59,7 +68,9 @@ const day = (value: DateValue | undefined) => (value ? toCalendarDate(value).toS
 const draftFrom = computed(() => day(draft.value.start))
 const draftTo = computed(() => day(draft.value.end))
 const error = computed(() =>
-  draftFrom.value && draftTo.value ? customRangeError(draftFrom.value, draftTo.value) : null,
+  draftFrom.value && draftTo.value
+    ? customRangeError(draftFrom.value, draftTo.value, props.maxDays)
+    : null,
 )
 const summary = computed(() => {
   if (!draftFrom.value) return '请选择开始日期'
@@ -95,7 +106,7 @@ function applyCustom() {
           class="flex shrink-0 flex-wrap gap-1 border-b p-2 sm:w-32 sm:flex-col sm:border-r sm:border-b-0"
           aria-label="快捷范围"
         >
-          <li v-for="item in PRESETS" :key="item.value">
+          <li v-for="item in presets" :key="item.value">
             <button
               type="button"
               class="w-full rounded-md px-2.5 py-1.5 text-left text-xs transition-colors"
@@ -120,7 +131,7 @@ function applyCustom() {
             :week-starts-on="1"
             :number-of-months="2"
             :max-value="todayDate"
-            :maximum-days="MAX_RANGE_DAYS"
+            :maximum-days="maxDays"
           />
           <div class="flex flex-wrap items-center gap-2 border-t px-3 py-2 text-xs">
             <span class="text-muted-foreground tabular-nums">{{ summary }}</span>

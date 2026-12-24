@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs'
-import { createSSRApp, h } from 'vue'
+import { createSSRApp, h, type Component } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it } from 'vitest'
+import type { SitePlatform } from '@/api/collection'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import EngineAvatars from '@/views/Prompts/components/EngineAvatars.vue'
+import EstimateBar from '@/views/Prompts/create/EstimateBar.vue'
+import SelectedList from '@/views/Prompts/create/SelectedList.vue'
+import TargetScopePicker from '@/views/Prompts/create/TargetScopePicker.vue'
 import {
   brandedCounts,
   brandTerms,
@@ -13,6 +19,7 @@ import {
   detectBranded,
   groupKey,
   groupPickerOptions,
+  groupScopeTargets,
   groupSelected,
   pendingGroupNames,
   instantCollectionEstimate,
@@ -22,6 +29,10 @@ import {
   parseImportText,
   quotaState,
   recommendationDirection,
+  scopeCost,
+  creationScope,
+  scopeTargetsFrom,
+  selectScopeTarget,
   selectedIssues,
   type SelectedPrompt,
 } from '@/views/Prompts/create/logic'
@@ -277,233 +288,172 @@ describe('默认语言取已有提问中最常用的语言', () => {
   })
 })
 
-describe('平台范围选择项（模型 × 回答模式，复用品牌监控矩阵）', () => {
-  type Target = import('@/types').Schema<'CollectionTargetView'>
-  const item = (
-    provider: string,
-    engine: string,
-    answerMode: 'fast' | 'deep',
-    extra: Partial<Target> = {},
-  ): Target => ({
-    targetId: `${engine}-${answerMode}`,
-    provider,
-    engine,
-    displayName: engine,
-    captureMode: provider === 'cloro' ? 'scraped' : 'api',
-    evidenceClass: 'api_response',
-    country: 'CN',
-    locale: 'zh-CN',
+describe('平台范围选择项（每个平台一项）', () => {
+  const platform = (platformKey: string, extra: Partial<SitePlatform> = {}): SitePlatform => ({
+    platformKey,
+    displayName: platformKey,
+    group: 'domestic',
+    available: true,
+    unavailableMessage: null,
+    creditsPerAnswer: 10,
     enabled: true,
-    availability: 'available',
-    answerCapability: 'supported',
-    citationCapability: 'conditional',
-    searchQueryCapability: 'conditional',
-    targetKey: `${provider}|${engine}|${answerMode}`,
-    monitoringEligible: true,
-    supportedAnswerModes: ['fast', 'deep'],
-    defaultAnswerMode: 'fast',
-    answerMode,
     frequency: 'daily',
+    frequencyAnchor: null,
+    checksPerPrompt: 1,
     ...extra,
   })
+  const render = async (component: Component, props: Record<string, unknown>) => {
+    const app = createSSRApp({
+      render: () => h(TooltipProvider, null, { default: () => h(component, props) }),
+    })
+    app.component('RouterLink', { render: () => h('a') })
+    const html = await renderToString(app)
+    return html
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+  }
+  const listed = [
+    platform('google-ai-overview', { group: 'international', checksPerPrompt: '2' }),
+    platform('doubao'),
+    platform('qwen', { enabled: false }),
+    platform('ernie', { available: false, unavailableMessage: '该平台暂不可用' }),
+  ]
+  const targets = scopeTargetsFrom(listed, listed)
 
-  it('提问范围忽略安卓目标：Google 只保留一项，勾选不联动其他目标', async () => {
-    const { scopeTargetsFrom, scopeTargetLabel, selectScopeTarget } =
-      await import('@/views/Prompts/create/logic')
-    const desktop = item('cloro', 'google-ai-mode', 'fast', { device: 'desktop', targetKey: 'd' })
-    const android = { ...desktop, device: 'android', targetKey: 'a' }
-    const targets = scopeTargetsFrom([android, desktop])
-    expect(targets.map((t) => [t.targetKey, scopeTargetLabel(t), t.group])).toEqual([
-      ['d', 'Google AI Mode', 'international'],
-    ])
-    expect(JSON.stringify(targets)).not.toContain('device')
-    expect(scopeTargetsFrom([android])).toEqual([])
-    expect(selectScopeTarget([], 'd')).toEqual(['d'])
-    expect(selectScopeTarget(['d'], 'd')).toEqual(['d'])
+  it('全系统停用或套餐不含的平台（已启用但不在目录中）不列出', () => {
+    const hidden = platform('chatgpt', { group: 'international', available: false })
+    expect(scopeTargetsFrom([...listed, hidden], listed)).toEqual(targets)
   })
 
-  it('平台范围按「国内大模型」「国外大模型」两组列出；App 项带 App 标签，没有「（安卓）」', async () => {
-    const { scopeTargetsFrom, groupScopeTargets } = await import('@/views/Prompts/create/logic')
-    const { default: TargetScopePicker } =
-      await import('@/views/Prompts/create/TargetScopePicker.vue')
-    const desktop = item('cloro', 'google-ai-overview', 'fast', {
-      device: 'desktop',
-      targetKey: 'd',
-    })
-    const android = { ...desktop, device: 'android', targetKey: 'a' }
-    const targets = scopeTargetsFrom([
-      android,
-      desktop,
-      item('doubao_api', 'doubao', 'fast'),
-      item('app_collector', 'doubao', 'fast', {
-        captureMode: 'app',
-        channel: 'app',
-        supportedAnswerModes: ['fast'],
-      }),
+  it('新增提问选中列出的全部平台时省略范围，部分选择照常提交', () => {
+    expect(creationScope(['ernie', 'doubao', 'google-ai-overview'], targets)).toBeUndefined()
+    expect(creationScope(['doubao'], targets)).toEqual(['doubao'])
+    // 没有可选平台时不能当成「全部」。
+    expect(creationScope([], [])).toEqual([])
+  })
+
+  it('只列已启用的平台，每个平台一项；暂不可用的照常列出，按国内 / 国外分组', () => {
+    expect(targets).toEqual([
+      {
+        platformKey: 'google-ai-overview',
+        displayName: 'Google AI Overview',
+        group: 'international',
+        available: true,
+        creditsPerAnswer: 10,
+        checksPerPrompt: 2,
+      },
+      {
+        platformKey: 'doubao',
+        displayName: '豆包',
+        group: 'domestic',
+        available: true,
+        creditsPerAnswer: 10,
+        checksPerPrompt: 1,
+      },
+      {
+        platformKey: 'ernie',
+        displayName: '文心一言',
+        group: 'domestic',
+        available: false,
+        creditsPerAnswer: 10,
+        checksPerPrompt: 1,
+      },
     ])
     expect(
       groupScopeTargets(targets).map((section) => [
         section.label,
-        section.targets.map((t) => t.targetKey),
+        section.targets.map((target) => target.platformKey),
       ]),
     ).toEqual([
-      ['国内大模型', ['doubao_api|doubao|fast', 'app_collector|doubao|fast']],
-      ['国外大模型', ['d']],
+      ['国内大模型', ['doubao', 'ernie']],
+      ['国外大模型', ['google-ai-overview']],
     ])
+    expect(selectScopeTarget(['doubao'], 'doubao')).toEqual(['doubao'])
+    expect(selectScopeTarget(['doubao'], 'ernie')).toEqual(['doubao', 'ernie'])
+  })
+
+  it('预估计入全部可用平台；不采国内的提问只计国外平台', () => {
+    expect(scopeCost(targets)).toEqual({ checks: 3, credits: 30 })
+    expect(scopeCost(targets, true)).toEqual({ checks: 2, credits: 20 })
+    expect(scopeCost(targets.filter((target) => !target.available))).toEqual({
+      checks: 0,
+      credits: 0,
+    })
+  })
+
+  it('选择器：平台名各出现一次，没有渠道与模式标签；暂不可用的可以选择并说明', async () => {
+    const text = await render(TargetScopePicker, { targets, modelValue: ['doubao', 'ernie'] })
+    expect(text).toMatch(
+      /已选 2\/3.*国内大模型 豆包 文心一言 该平台暂不可用 国外大模型 Google AI Overview/,
+    )
+    expect(text.match(/豆包/g)).toHaveLength(1)
+    expect(text).not.toMatch(/ App|网页|快速|深度/)
+  })
+
+  it('平台头像：每个平台一个图标，暂不可用的在说明里注明', async () => {
     const html = await renderToString(
-      createSSRApp({ render: () => h(TargetScopePicker, { targets, modelValue: [] }) }),
+      createSSRApp({
+        render: () =>
+          h(TooltipProvider, null, { default: () => h(EngineAvatars, { platforms: targets }) }),
+      }),
     )
-    const text = html
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/<[^>]+>/g, '')
-      .replace(/\s+/g, '')
-    expect(text).toMatch(/国内大模型.*豆包.*豆包App.*国外大模型.*GoogleAIOverview/)
-    expect(text).not.toMatch(/安卓|网页/)
-    // 弹层内容只在打开时渲染，核对模板：名称 → App 标签，没有安卓分支。
-    for (const file of [
-      'Prompts/create/TargetScopePicker.vue',
-      'Prompts/components/PromptModelsPopover.vue',
-    ]) {
-      const source = readFileSync(new URL(`../src/views/${file}`, import.meta.url), 'utf8')
-      const name = source.indexOf('{{ target.displayName }}</span>')
-      const badge = source.indexOf('<AppChannelBadge')
-      expect(name, file).toBeGreaterThan(-1)
-      expect(badge, file).toBeGreaterThan(name)
-      expect(source, file).toContain('groupScopeTargets')
-      expect(source, file).not.toMatch(/安卓|android|device/)
-    }
+    expect(html).toContain('监测平台：Google AI Overview、豆包、文心一言（暂不可用）')
   })
 
-  it('平铺已启用单元格，选择值为 targetKey；同一模型两种模式都启用时才带快速 / 深度标签', async () => {
-    const { scopeTargetsFrom } = await import('@/views/Prompts/create/logic')
-    const targets = scopeTargetsFrom([
-      item('cloro', 'chatgpt', 'fast', { supportedAnswerModes: ['fast'] }),
-      item('doubao_api', 'doubao', 'deep', { defaultAnswerMode: 'deep' }),
-      item('doubao_api', 'doubao', 'fast', { defaultAnswerMode: 'deep' }),
-      item('deepseek_api', 'deepseek', 'deep'),
-      item('packy_qwen', 'qwen', 'fast', { enabled: false, availability: 'disabled' }),
-      item('domestic_collector', 'kimi', 'fast', {
-        monitoringEligible: false,
-        captureMode: 'consumer_web',
-      }),
-    ])
-    expect(targets.map((t) => [t.displayName, t.targetKey, t.modeTag])).toEqual([
-      ['ChatGPT', 'cloro|chatgpt|fast', null],
-      ['豆包', 'doubao_api|doubao|fast', '快速'],
-      ['豆包', 'doubao_api|doubao|deep', '深度'],
-      ['DeepSeek', 'deepseek_api|deepseek|deep', null],
-    ])
-    expect(targets.every((t) => t.availability === 'available')).toBe(true)
-    // 没有来源文案、没有网页采集目标。
-    expect(JSON.stringify(targets)).not.toMatch(/Cloro|Packy|官方 API|consumer_web/)
-  })
-
-  it('同一平台分别保留 API 和 App 的选择键、可用性和模式，在行内摘要中也按渠道区分', async () => {
-    const { scopeTargetsFrom, scopeTargetLabel } = await import('@/views/Prompts/create/logic')
-    const { promptEngines, addedTargetKeys } = await import('@/views/Prompts/logic')
-    const targets = scopeTargetsFrom([
-      item('doubao_api', 'doubao', 'deep'),
-      item('doubao_api', 'doubao', 'fast'),
-      item('app_collector', 'doubao', 'fast', {
-        captureMode: 'app',
-        channel: 'app',
-        fixedFrequency: null,
-        supportedAnswerModes: ['fast'],
-      }),
-      item('app_collector', 'ernie', 'fast', {
-        channel: 'app',
-        fixedFrequency: null,
-        supportedAnswerModes: ['fast'],
-        availability: 'unavailable',
-      }),
-    ])
-    expect(targets.map((t) => [t.targetKey, t.channel, scopeTargetLabel(t)])).toEqual([
-      ['doubao_api|doubao|fast', 'api', '豆包（快速）'],
-      ['doubao_api|doubao|deep', 'api', '豆包（深度）'],
-      ['app_collector|doubao|fast', 'app', '豆包 App'],
-      ['app_collector|ernie|fast', 'app', '文心 App'],
-    ])
-    expect(targets[3]?.availability).toBe('unavailable')
-    const custom = {
-      targetScope: 'custom',
-      targetKeys: ['doubao_api|doubao|fast', 'app_collector|doubao|fast'],
-    }
-    expect(
-      promptEngines(
-        custom,
-        targets.map((t) => ({ ...t, label: t.displayName })),
-      ).map((t) => t.rowKey),
-    ).toEqual(['api:doubao', 'app:doubao'])
-    expect(
-      addedTargetKeys({ targetScope: 'custom', targetKeys: [] }, custom.targetKeys, targets),
-    ).toEqual(['doubao_api|doubao|fast'])
-  })
-
-  it('网页端目标（web_collector）单独一项、名称带「 网页」后缀；旧桌面网页采集不出现；不计入 API 补采预估', async () => {
-    const { scopeTargetsFrom, scopeTargetLabel } = await import('@/views/Prompts/create/logic')
-    const { promptEngines, addedTargetKeys } = await import('@/views/Prompts/logic')
-    const targets = scopeTargetsFrom([
-      item('doubao_api', 'doubao', 'fast'),
-      item('web_collector', 'doubao', 'fast', {
-        captureMode: 'consumer_web',
-        channel: 'web',
-        supportedAnswerModes: ['fast'],
-      }),
-      item('web_collector', 'ernie', 'fast', {
-        captureMode: 'consumer_web',
-        channel: 'web',
-        supportedAnswerModes: ['fast'],
-      }),
-      item('domestic_collector', 'kimi', 'fast', {
-        monitoringEligible: false,
-        captureMode: 'consumer_web',
-        channel: 'web',
-      }),
-    ])
-    expect(targets.map((t) => [t.rowKey, t.channel, scopeTargetLabel(t), t.group])).toEqual([
-      ['api:doubao', 'api', '豆包', 'domestic'],
-      ['web:doubao', 'web', '豆包 网页', 'domestic'],
-      ['web:ernie', 'web', '文心 网页', 'domestic'],
-    ])
-    expect(
-      promptEngines(
-        { targetScope: 'all', targetKeys: [] },
-        targets.map((t) => ({ ...t, label: t.displayName })),
-      ).map((t) => [t.rowKey, t.channel]),
-    ).toEqual([
-      ['api:doubao', 'api'],
-      ['web:doubao', 'web'],
-      ['web:ernie', 'web'],
-    ])
-    expect(
-      addedTargetKeys(
-        { targetScope: 'custom', targetKeys: ['doubao_api|doubao|fast'] },
-        targets.map((t) => t.targetKey),
-        targets,
-      ),
-    ).toEqual([])
-  })
-
-  it('团队夹具：选择项与新增监测问题夹具的可监控目标键一致', async () => {
-    const team = await import('./team-fixture.mjs')
-    const view = team.handleTeam(
-      'GET',
-      '/sites/brand-a/targets',
-      new URL('http://fixture.test/sites/brand-a/targets'),
-      {},
-    ) as {
-      body: import('@/types').Schema<'SiteTargetsView'>
-    }
-    const { scopeTargetsFrom } = await import('@/views/Prompts/create/logic')
-    const targets = scopeTargetsFrom(view.body.items)
-    expect(targets.map((t) => t.targetKey).sort()).toEqual(
-      [...team.monitoringTargets('brand-a')].sort(),
+  it('已选清单逐条说明国内平台不采集的原因；只选了国内平台时说明完全不采集', async () => {
+    const list = (selected: typeof targets) =>
+      render(SelectedList, {
+        modelValue: [item('怎么选跑鞋'), item('跑'.repeat(201)), item('看看 www.a.com')],
+        locale: 'zh-CN',
+        groups: [],
+        existingKeys: new Set<string>(),
+        targets: selected,
+      })
+    const mixed = await list(targets)
+    expect(mixed.match(/国内平台不采集：/g)).toHaveLength(2)
+    expect(mixed).toContain('国内平台不采集：超过 200 字')
+    expect(mixed).toContain('国内平台不采集：含网址')
+    expect(await list(targets.filter((target) => target.group === 'domestic'))).toContain(
+      '所选平台都不会采集这条提问：超过 200 字',
     )
-    expect(targets.filter((t) => t.engine === 'doubao').map((t) => t.modeTag)).toEqual([
-      '快速',
-      '深度',
-    ])
-    expect(targets.some((t) => t.engine === 'tencent_yuanbao')).toBe(false)
+    expect(await list(targets.filter((target) => target.group !== 'domestic'))).not.toContain(
+      '不采集',
+    )
+  })
+
+  it('底部预估：平台数为已选平台总数，说明未计入的条数与平台', async () => {
+    const estimate = {
+      unitPrice: 10,
+      sampleCount: 1,
+      addedChecksPerRound: 13,
+      addedCreditsPerRound: 130,
+      availableCredits: 1000,
+      shortfall: 0,
+      blockers: [],
+    }
+    const props = {
+      estimate,
+      loading: false,
+      error: '',
+      selectedCount: 5,
+      targetCount: 3,
+      localBlockers: [],
+    }
+    const text = await render(EstimateBar, { ...props, ineligibleCount: 2 })
+    expect(text).toMatch(/5 条 × 3 平台，每日约 130\.0 积分/)
+    expect(text).toContain('2 条不采集国内平台，未计入预计消耗')
+    expect(text).toContain('创建后立即采集一轮')
+    expect(text).not.toContain('另计')
+    expect(await render(EstimateBar, props)).not.toContain('未计入')
+    expect(await render(EstimateBar, { ...props, unavailableNames: ['文心一言'] })).toContain(
+      '文心一言暂不可用，未计入预计消耗',
+    )
+    const short = { ...props, estimate: { ...estimate, availableCredits: 50 } }
+    expect(await render(EstimateBar, { ...short, hasDomesticChecks: true })).toContain(
+      '余额不足，首轮可能只采集一部分',
+    )
+    expect(await render(EstimateBar, short)).toContain('余额不足，首轮顺延到下次计划采集')
   })
 })
 
@@ -528,12 +478,19 @@ describe('创建后立即采集一轮的预估（PRD R5.1）', () => {
       checks: 6,
       credits: 60,
       shortfall: 0,
+      partial: false,
     })
     expect(instantCollectionEstimate(estimate(60, 40))).toEqual({
       checks: 6,
       credits: 60,
       shortfall: 20,
+      partial: false,
     })
+  })
+  it('积分不足时，国内平台可按剩余积分先采一部分；一条都不够时不采', () => {
+    expect(instantCollectionEstimate(estimate(700, 500), true)?.partial).toBe(true)
+    expect(instantCollectionEstimate(estimate(700, 9), true)?.partial).toBe(false)
+    expect(instantCollectionEstimate(estimate(700, 700), true)?.partial).toBe(false)
   })
   it('没有预估时返回 null', () => {
     expect(instantCollectionEstimate(null)).toBeNull()

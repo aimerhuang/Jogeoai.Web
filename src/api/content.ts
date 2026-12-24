@@ -1,13 +1,25 @@
-import { reportParams, type CollectionScope } from '@/utils/collectionScope'
 import request from '@/utils/request'
-import type { CursorParams, Schema } from '@/types'
+import type { CursorPage, CursorParams, Schema } from '@/types'
+import type {
+  ArticleGenerationOptions,
+  ArticleMonitoringEvidence,
+  ArticleMonitoringSummary,
+} from './platformContract'
 
-export type ArticleListPage = Schema<'ArticleListPage'>
+export type {
+  ArticleDiscovery,
+  ArticleGenerationBasis,
+  ArticleGenerationOptions,
+  ArticleMonitoringEvidence,
+  ArticleMonitoringSummary,
+  ArticleTarget,
+} from './platformContract'
+
 export type Article = Schema<'ArticleView'>
+export type ArticleListPage = Schema<'ArticleListPage'>
 export type ArticleDetail = Schema<'ArticleDetailView'>
 export type ArticleStage = Schema<'ArticleStage'>
 export type ArticlePublicationLink = Schema<'ArticlePublicationLinkView'>
-export type ArticleGenerationOptions = Schema<'ArticleGenerationOptionsView'>
 export type ArticleDomainRankingPage = Schema<'ArticleDomainRankingPage'>
 export type ArticleDomainRankingRow = Schema<'ArticleDomainRankingRow'>
 export type ArticleRecommendedChannel = Schema<'ArticleRecommendedChannel'>
@@ -17,7 +29,6 @@ export type ArticleStatus = Schema<'ArticleStatus'>
 export type ArticleSourceKind = Schema<'ArticleSourceKind'>
 export type ArticleMonitoringBilling = Schema<'ArticleMonitoringBillingView'>
 export type ArticleMonitoringRound = Schema<'ArticleMonitoringRoundView'>
-export type ArticleDiscovery = Schema<'ArticleDiscoverySummary'>
 export type ArticleStudioPrepare = Schema<'ArticleStudioPrepareView'>
 export type ArticleStudioGenerationRequest = Schema<'ArticleStudioGenerationRequest'>
 export type ArticleStudioGenerationAccepted = Schema<'ArticleStudioGenerationAccepted'>
@@ -27,7 +38,6 @@ export type OwnedUrlMarkResult = Schema<'OwnedUrlMarkResult'>
 
 /** 文章列表查询参数（与 ContentController.List 一致）。 */
 export interface ArticleListParams extends CursorParams {
-  collectionScope?: CollectionScope
   q?: string
   status?: ArticleStatus
   stage?: ArticleStage
@@ -56,7 +66,6 @@ export interface ArticleListParams extends CursorParams {
 
 /** 文章引用域名排行参数；首屏不带 snapshotToken，翻页与证据沿用响应 meta 中的 token。 */
 export interface DomainRankingParams {
-  collectionScope?: CollectionScope
   from?: string
   to?: string
   timeZone?: string
@@ -68,7 +77,6 @@ export interface DomainRankingParams {
 }
 
 export interface ArticleMonitoringParams {
-  collectionScope?: CollectionScope
   articleId?: string
   from?: string
   to?: string
@@ -81,7 +89,7 @@ const article = (siteId: string, articleId: string) =>
 
 export const contentApi = {
   list: (siteId: string, params: ArticleListParams = {}, signal?: AbortSignal) =>
-    request.get<ArticleListPage>(`${site(siteId)}/articles`, { params: reportParams(params), signal }),
+    request.get<ArticleListPage>(`${site(siteId)}/articles`, { params, signal }),
   detail: (siteId: string, articleId: string, signal?: AbortSignal) =>
     request.get<ArticleDetail>(article(siteId, articleId), { signal }),
   update: (siteId: string, articleId: string, body: Schema<'ArticleEditRequest'>) =>
@@ -199,32 +207,32 @@ export const contentApi = {
     }),
 
   monitoringSummary: (siteId: string, params: ArticleMonitoringParams, signal?: AbortSignal) =>
-    request.get<Schema<'ArticleMonitoringSummaryView'>>(
-      `${site(siteId)}/article-monitoring/summary`,
-      { params: reportParams(params), signal },
-    ),
+    request.get<ArticleMonitoringSummary>(`${site(siteId)}/article-monitoring/summary`, {
+      params,
+      signal,
+    }),
   monitoringEvidence: (
     siteId: string,
     params: ArticleMonitoringParams & CursorParams,
     signal?: AbortSignal,
   ) =>
-    request.get<Schema<'CursorPageOfArticleMonitoringEvidenceView'>>(
+    request.get<CursorPage<ArticleMonitoringEvidence>>(
       `${site(siteId)}/article-monitoring/evidence`,
-      { params: reportParams(params), signal },
+      { params, signal },
     ),
   domainRankings: (siteId: string, params: DomainRankingParams, signal?: AbortSignal) =>
     request.get<ArticleDomainRankingPage>(`${site(siteId)}/article-monitoring/domain-rankings`, {
-      params: reportParams(params),
+      params,
       signal,
     }),
   recommendedChannels: (
     siteId: string,
-    params: { collectionScope?: CollectionScope; engine?: string[]; limit?: number },
+    params: { engine?: string[]; limit?: number },
     signal?: AbortSignal,
   ) =>
     request.get<ArticleRecommendedChannelList>(
       `${site(siteId)}/article-monitoring/recommended-channels`,
-      { params: reportParams(params), signal },
+      { params, signal },
     ),
   /** 把引用 URL 标记为自有：登记为有效发布链接（必要时新建导入文章）；只读成员 403。 */
   markOwnedUrl: (siteId: string, body: OwnedUrlMarkRequest) =>

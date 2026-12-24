@@ -2,7 +2,7 @@
 import type { FixtureResponse } from './reputation-fixture.mjs'
 
 /**
- * 后台任务监控的 4 个查询、「全局补采」（POST /admin/monitoring/backfill-today）以及 App 容量 / Cloro key 池；
+ * 后台任务监控的 4 个查询、「全局补采」（POST /admin/monitoring/backfill-today）以及 采集容量 / Cloro key 池；
  * 不匹配时返回 null。idempotencyKey 为请求头 Idempotency-Key，body 为 JSON 请求体。
  */
 export function handleAdminMonitoring<T = unknown>(

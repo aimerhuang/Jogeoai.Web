@@ -321,9 +321,9 @@ describe('只读视角夹具：视图会话接口', () => {
 })
 
 describe('只读视角夹具：放行清单', () => {
-  it('与后端登记的 59 个 action 一一对应，不含一期不放行的三个接口', () => {
-    expect(ADMIN_VIEW_ALLOWED_ROUTES).toHaveLength(59)
-    expect(new Set(ADMIN_VIEW_ALLOWED_ROUTES).size).toBe(59)
+  it('与后端登记的 58 个 action 一一对应，不含一期不放行的三个接口', () => {
+    expect(ADMIN_VIEW_ALLOWED_ROUTES).toHaveLength(58)
+    expect(new Set(ADMIN_VIEW_ALLOWED_ROUTES).size).toBe(58)
     for (const route of [
       '/sites/{siteId}',
       '/sites/{siteId}/prompts/summary',
@@ -337,6 +337,8 @@ describe('只读视角夹具：放行清单', () => {
     expect(isAdminViewAllowed('/sites/s/analytics/prompts/p')).toBe(false)
     expect(isAdminViewAllowed('/sites/s/analytics/evidence')).toBe(false)
     expect(isAdminViewAllowed('/sites/s/prompts/p/checks')).toBe(false)
+    // 已由平台级采集完成度取代并删除。
+    expect(isAdminViewAllowed('/sites/s/app-collection/status')).toBe(false)
   })
   // design.md 7.4 的表：保留页面发出的接口（均为 GET）。新增调用时在这里补一行；不在清单内的会让断言失败。
   const RETAINED_PAGE_CALLS = [

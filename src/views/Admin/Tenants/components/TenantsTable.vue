@@ -29,12 +29,12 @@ const emit = defineEmits<{
   reload: []
   clear: []
 }>()
-const COLUMNS = 11
+const COLUMNS = 10
 </script>
 
 <template>
   <div class="overflow-x-auto rounded-xl border bg-card">
-    <table class="w-full min-w-[1480px] text-sm">
+    <table class="w-full min-w-[1380px] text-sm">
       <thead class="bg-muted/40 text-xs font-medium text-muted-foreground">
         <tr>
           <th scope="col" class="px-4 py-3 text-left font-medium">租户</th>
@@ -46,7 +46,6 @@ const COLUMNS = 11
           <th scope="col" class="px-3 py-3 text-right font-medium">成员</th>
           <th scope="col" class="px-3 py-3 text-right font-medium">近 7 天检测</th>
           <th scope="col" class="px-3 py-3 text-left font-medium">状态</th>
-          <th scope="col" class="px-3 py-3 text-left font-medium">App 渠道</th>
           <th scope="col" class="px-4 py-3 text-left font-medium">创建时间（北京时间）</th>
         </tr>
       </thead>
@@ -151,10 +150,6 @@ const COLUMNS = 11
           <td class="px-3 py-2.5 text-right tabular-nums">{{ count(row.checksLast7Days) }}</td>
           <td class="px-3 py-2.5">
             <span :class="tagClass(statusTone(row.status))">{{ statusLabel(row.status) }}</span>
-          </td>
-          <td class="px-3 py-2.5">
-            <span v-if="row.appChannelOpen" :class="tagClass('good')">已开放</span>
-            <span v-else class="text-muted-foreground">未开放</span>
           </td>
           <td class="px-4 py-2.5 whitespace-nowrap tabular-nums">
             {{ formatTime(row.createdAt) }}

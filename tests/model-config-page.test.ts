@@ -16,7 +16,9 @@ import {
   type ModelBackfillToday,
   type ModelVisibility,
 } from '@/api/modelVisibility'
+import { platformRoutesApi } from '@/api/platformRoutes'
 import request, { ApiError } from '@/utils/request'
+import { backfillSummary } from '@/views/Admin/backfill/logic'
 import {
   answerDraft,
   articleModelDraft,
@@ -24,6 +26,7 @@ import {
   type ArticleModelDraft,
 } from '@/views/Admin/ModelConfig/logic'
 import { useModelConfigPage } from '@/views/Admin/ModelConfig/useModelConfigPage'
+import { initialRoutes } from './platform-routes-data'
 
 vi.mock('vue-sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn() } }))
 
@@ -71,6 +74,7 @@ const chatgpt: ModelVisibility = {
 const apiChannel: CollectionChannel = {
   channel: 'api',
   displayName: 'API 提问',
+  description: '',
   enabled: true,
   updatedAt: '2026-12-02T00:00:00Z',
   updatedBy: null,
@@ -101,6 +105,11 @@ beforeEach(() => {
   scope = effectScope()
   vi.spyOn(modelVisibilityApi, 'list').mockResolvedValue({ items: [ernie, chatgpt] })
   vi.spyOn(collectionChannelsApi, 'list').mockResolvedValue({ items: [apiChannel, appChannel] })
+  vi.spyOn(platformRoutesApi, 'list').mockResolvedValue({
+    settings: { version: 1, switchAfterHours: 6, changedAt: null, changedBy: null },
+    platforms: initialRoutes(),
+  })
+  vi.spyOn(platformRoutesApi, 'metrics').mockResolvedValue({ windowDays: 7, platforms: [] })
   vi.spyOn(api, 'getAnswer').mockResolvedValue(answer)
   vi.spyOn(api, 'getCloro').mockResolvedValue({
     apiUrl: null,
@@ -363,12 +372,6 @@ describe('全系统显示开关', () => {
 describe('补采今日', () => {
   const view: ModelBackfillToday = {
     engine: 'ernie',
-    brandCount: 0,
-    apiStarted: 0,
-    appQueued: 0,
-    creditInsufficient: 0,
-    skipped: 0,
-    replayed: 0,
     items: [],
   }
   it('请求期间与显示开关互斥、拒绝重复提交，成功后保留该模型的结果', async () => {
@@ -464,43 +467,26 @@ describe('夹具镜像补采今日', () => {
         headers: { 'Idempotency-Key': expect.stringMatching(/^admin-model-backfill:/) },
       }),
     )
-    const first = page.backfill.result!
-    expect(first).toMatchObject({
-      brandCount: 8,
-      apiStarted: 1,
-      appQueued: 2,
-      appRequeued: 7,
-      webQueued: 2,
-      webRequeued: 1,
-      leased: 5,
-      creditInsufficient: 3,
-      replayed: 0,
-    })
-    expect(Number(first.skipped)).toBeGreaterThan(0)
-    // 暂停平台的提示改成该模型自己。
+    const counts = () =>
+      Object.fromEntries(
+        backfillSummary(page.backfill.result!).map((stat) => [stat.key, stat.value]),
+      )
+    expect(counts()).toMatchObject({ brands: '8', queued: '7', requeued: '5' })
+    // 平台明细只有该模型自己。
     expect(
-      first.items.find((item) => item.app.pausedPlatforms?.length)?.app.pausedPlatforms,
-    ).toEqual(['chatgpt'])
-    // 同一次点击的重试：已发起的运行与已插入的时隙按重放返回，不再新建。
+      new Set(
+        page.backfill.result!.items.flatMap((item) =>
+          item.result.platforms.map((row) => row.platformKey),
+        ),
+      ),
+    ).toEqual(new Set(['chatgpt']))
+    // 同一次点击的重试：已新排队的品牌按重放返回。
     expect(await page.backfillToday('chatgpt', true)).toBe(true)
-    expect(page.backfill.result).toMatchObject({
-      apiStarted: 0,
-      appQueued: 0,
-      webQueued: 0,
-      replayed: 5,
-    })
-    // 新的一次点击：上次发起的 API 组合在采集中，上次下发的 App 任务再次重新下发。
+    expect(counts()).toMatchObject({ queued: '0', replayed: '2' })
+    // 新的一次点击：上次排队的任务还开着，再次重新下发。
     expect(await page.backfillToday('chatgpt')).toBe(true)
-    expect(page.backfill.result).toMatchObject({
-      apiStarted: 0,
-      appQueued: 0,
-      appRequeued: 12,
-      webRequeued: 4,
-      leased: 11,
-      replayed: 0,
-    })
+    expect(counts()).toMatchObject({ queued: '0', requeued: '12' })
     expect(send('POST', '/admin/model-visibility/copilot/backfill-today')).toMatchObject({
-      brandCount: 0,
       items: [],
     })
     expect(() =>
@@ -626,13 +612,24 @@ describe('采集渠道开关', () => {
 async function routeToFixture() {
   vi.resetModules()
   const fixture = await import('./model-config-fixture.mjs')
-  const send = (method: string, path: string, body: unknown = {}, idempotencyKey?: string) => {
+  const send = (
+    method: string,
+    path: string,
+    body: unknown = {},
+    idempotencyKey?: string,
+    params?: Record<string, unknown>,
+  ) => {
     const result = fixture.handleModelConfig(
       method,
       path,
       structuredClone(body),
       true,
       idempotencyKey,
+      new URLSearchParams(
+        Object.entries(params ?? {}).flatMap(([key, value]) =>
+          value === undefined ? [] : [[key, String(value)]],
+        ),
+      ),
     )
     if (!result) throw new ApiError('fixture', 404, 'HTTP_404')
     // 业务错误带 { error: { code, message } }；ProblemDetails 没有 error 外壳，客户端只保留 HTTP 状态。
@@ -649,7 +646,11 @@ async function routeToFixture() {
   vi.mocked(api.listArticleModels).mockRestore()
   vi.mocked(modelVisibilityApi.list).mockRestore()
   vi.mocked(collectionChannelsApi.list).mockRestore()
-  vi.spyOn(request, 'get').mockImplementation(async (url) => send('GET', url) as never)
+  vi.mocked(platformRoutesApi.list).mockRestore()
+  vi.mocked(platformRoutesApi.metrics).mockRestore()
+  vi.spyOn(request, 'get').mockImplementation(
+    async (url, config) => send('GET', url, {}, undefined, config?.params) as never,
+  )
   const put = vi
     .spyOn(request, 'put')
     .mockImplementation(async (url, body) => send('PUT', url, body) as never)
@@ -752,14 +753,13 @@ describe('保存时不覆盖未展示的字段', () => {
 })
 
 describe('夹具镜像全系统显示开关', () => {
-  it('禁用后目录在所有渠道剔除该模型，旧修改时间返回 409，未知模型 404', async () => {
+  it('禁用后平台目录剔除该模型，旧修改时间返回 409，未知模型 404', async () => {
     const { put, send, fixture } = await routeToFixture()
     const catalog = [
-      { provider: 'domestic_collector', engine: 'ernie' },
-      { provider: 'app', engine: 'ernie' },
-      { provider: 'doubao_api', engine: 'doubao' },
+      { platformKey: 'ernie', group: 'domestic', available: true },
+      { platformKey: 'doubao', group: 'domestic', available: true },
     ]
-    expect(fixture.modelFixtureCatalog(catalog)).toHaveLength(3)
+    expect(fixture.modelFixtureCatalog(catalog)).toHaveLength(2)
     const page = setup()
     await vi.waitFor(() => expect(page.visibility.data?.items).toHaveLength(13))
     const before = page.visibility.data!.items.find((item) => item.engine === 'ernie')!
@@ -771,7 +771,7 @@ describe('夹具镜像全系统显示开关', () => {
     )
     expect(page.visibility.data!.items.find((item) => item.engine === 'ernie')!.enabled).toBe(false)
     expect(
-      fixture.modelFixtureCatalog(catalog).map((row: { engine: string }) => row.engine),
+      fixture.modelFixtureCatalog(catalog).map((row: { platformKey: string }) => row.platformKey),
     ).toEqual(['doubao'])
     expect(() =>
       send('PUT', '/admin/model-visibility/ernie', {
@@ -787,15 +787,16 @@ describe('夹具镜像全系统显示开关', () => {
 })
 
 describe('夹具镜像采集渠道开关', () => {
-  it('关闭 API / App / 网页后目录依次剔除对应目标（Cloro、旧桌面网页保留），旧修改时间 409，未知渠道 404', async () => {
+  it('国内平台在 App 与网页都关闭后才不可用（仍在目录中），国内 API 开关不影响；旧修改时间 409，未知渠道 404', async () => {
     const { put, send, fixture } = await routeToFixture()
     const catalog = [
-      { provider: 'doubao_api', engine: 'doubao' },
-      { provider: 'cloro', engine: 'chatgpt' },
-      { provider: 'app_collector', engine: 'doubao' },
-      { provider: 'web_collector', engine: 'doubao' },
-      { provider: 'domestic_collector', engine: 'doubao' },
+      { platformKey: 'doubao', group: 'domestic', available: true },
+      { platformKey: 'chatgpt', group: 'global', available: true },
     ]
+    const available = () =>
+      fixture
+        .modelFixtureCatalog(catalog)
+        .map((row: { platformKey: string; available: boolean }) => [row.platformKey, row.available])
     const page = setup()
     await vi.waitFor(() => expect(page.channels.data?.items).toHaveLength(3))
     const before = page.channels.data!.items.find((item) => item.channel === 'api')!
@@ -809,17 +810,19 @@ describe('夹具镜像采集渠道开关', () => {
       enabled: false,
       updatedByName: '夹具管理员',
     })
-    expect(
-      fixture.modelFixtureCatalog(catalog).map((row: { provider: string }) => row.provider),
-    ).toEqual(['cloro', 'app_collector', 'web_collector', 'domestic_collector'])
+    // 夹具默认没有启用 Cloro，国外平台始终不可用。
+    const all = [
+      ['doubao', true],
+      ['chatgpt', false],
+    ]
+    expect(available()).toEqual(all)
     expect(await page.setChannel('app', false)).toBe(true)
-    expect(
-      fixture.modelFixtureCatalog(catalog).map((row: { provider: string }) => row.provider),
-    ).toEqual(['cloro', 'web_collector', 'domestic_collector'])
+    expect(available()).toEqual(all)
     expect(await page.setChannel('web', false)).toBe(true)
-    expect(
-      fixture.modelFixtureCatalog(catalog).map((row: { provider: string }) => row.provider),
-    ).toEqual(['cloro', 'domestic_collector'])
+    expect(available()).toEqual([
+      ['doubao', false],
+      ['chatgpt', false],
+    ])
     expect(() =>
       send('PUT', '/admin/collection-channels/api', {
         enabled: true,
@@ -877,7 +880,7 @@ describe('模型配置页分 Tab 模板', () => {
       /disableDescription\(pendingDisable\.name, pendingDisable\.visibility\.affectedBrands\)/,
     )
     expect(layout).toMatch(
-      /<ConfirmDialog\s+v-if="pendingChannel"[\s\S]*?channelDisableDescription\(pendingChannel\.channel, pendingChannel\.view\.affectedBrands\)[\s\S]*?@confirm="confirmCloseChannel"/,
+      /<ConfirmDialog\s+v-if="pendingChannel"[\s\S]*?channelDisableDescription\(\s*pendingChannel\.channel,\s*pendingChannel\.view\.affectedBrands,\s*closableRoutes,\s*\)[\s\S]*?@confirm="confirmCloseChannel"/,
     )
     expect(layout).toContain('放弃未保存的修改？')
     expect(layout).toMatch(/onBeforeRouteUpdate\(/)
@@ -908,7 +911,11 @@ describe('模型配置页分 Tab 模板', () => {
       /<Switch[\s\S]*?@update:model-value="\(value\) => toggleVisibility\(row, value\)"/,
     )
     expect(overview).toContain('057')
-    expect(overview).toContain('暂无接入')
+    // 国内模型显示主备设置，不再显示「国内 API」。
+    expect(overview).toContain('采集方式紧急开关')
+    expect(overview).toContain('routeSummary(row.route)')
+    expect(overview).toContain('至少有一个可用的采集渠道')
+    expect(overview).not.toMatch(/access: '国内 API'|暂无接入|>采集渠道</)
   })
   it('国内大模型：选中模型写在路由参数，表单页内编辑，测试使用已保存配置', () => {
     expect(domestic).toMatch(/route\.params\.engine/)
@@ -921,6 +928,14 @@ describe('模型配置页分 Tab 模板', () => {
       /<Button\s+v-if="canBackfill\(selected\)"[\s\S]*?@click="requestBackfill\(selected\)"/,
     )
     expect(domestic).toMatch(/:disabled="busy\('backfill'\)/)
+    // 采集方式在详情头与官方接口之间；官方接口只供公开行业榜单，文心一言没有该接口时整块不显示。
+    expect(domestic.indexOf('<RouteCard')).toBeGreaterThan(domestic.indexOf('全局启用'))
+    expect(domestic.indexOf('<RouteCard')).toBeLessThan(domestic.indexOf('<ConnectionForm'))
+    expect(domestic).toContain('title="官方接口（仅公开行业榜单使用）"')
+    expect(domestic).toMatch(
+      /v-else-if="selected\.answerId && selected\.settings && draft">\s*<ConnectionForm/,
+    )
+    expect(domestic).not.toMatch(/通过 App 渠道采集|暂无 API 接入/)
   })
   it('国外大模型：共享接入、常驻密钥池、按模型测试与全局启用', () => {
     expect(cloro).toContain('共享接入')
@@ -937,7 +952,7 @@ describe('模型配置页分 Tab 模板', () => {
   })
   it('补采今日：布局渲染确认与结果弹窗，结果弹窗区分加载、失败、空结果与逐品牌表', () => {
     expect(layout).toMatch(
-      /<ConfirmDialog\s+v-if="pendingBackfill"[\s\S]*?backfillDescription\(pendingBackfill\.name\)[\s\S]*?@confirm="startBackfill\(\)"/,
+      /<ConfirmDialog\s+v-if="pendingBackfill"[\s\S]*?modelBackfillDescription\(pendingBackfill\.name\)[\s\S]*?@confirm="startBackfill\(\)"/,
     )
     expect(layout).toMatch(
       /<BackfillResultDialog\s+v-if="backfillRow"[\s\S]*?:loading="backfilling"/,
@@ -953,9 +968,10 @@ describe('模型配置页分 Tab 模板', () => {
     expect(dialog).toContain('请不要关闭页面')
     expect(dialog).toContain('补采失败')
     expect(dialog).toContain('{{ emptyText }}')
-    expect(dialog).toContain('cell.note')
-    for (const head of ['品牌', '团队', 'API 结果', 'App 结果', '网页结果'])
-      expect(dialog).toContain(`<TableHead>${head}</TableHead>`)
+    expect(dialog.match(/<TableHead>[^<]+/g)).toEqual(
+      ['品牌', '团队', '结果'].map((head) => `<TableHead>${head}`),
+    )
+    expect(dialog).toContain('row.cell.platforms')
   })
 })
 

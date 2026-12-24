@@ -1,14 +1,16 @@
 import type { MonitoringRoundTimes } from '@/api/monitoringRoundTimes'
 import type {
-  AdminMonitoringLiveGroup,
+  AdminMonitoringLiveChannel,
   AdminMonitoringOverdueQuery,
+  AdminMonitoringPlatformGroup,
   AdminMonitoringRunsQuery,
   AdminMonitoringSkipReason,
   AdminMonitoringSlotOutcomeCounts,
   AdminMonitoringSlotsQuery,
-  AdminMonitoringWindowGroup,
-  AppCapacityQueue,
+  AdminMonitoringWindowChannel,
   CloroPool,
+  CollectionCapacity,
+  MonitoringChannel,
   MonitoringRunState,
   MonitoringRunStatus,
   MonitoringScheduleKind,
@@ -17,8 +19,11 @@ import type {
 } from '@/api/adminMonitoring'
 import type { TagTone } from '@/components/common/tag'
 import { formatRatioPercent } from '@/utils/format'
+import { DOMESTIC_ENGINES, groupOptions, INTERNATIONAL_ENGINES } from '@/utils/modelGroup'
+import { resolveModelName } from '@/utils/modelName'
 import { ApiError, errorMessage } from '@/utils/request'
 import { isGuid } from '@/views/Admin/AuditLogs/logic'
+import { routeChannelLabel } from '@/views/Admin/ModelConfig/routes'
 
 export { isGuid }
 export const PAGE_SIZE = 50
@@ -37,14 +42,20 @@ export function ratio(value: number | string | null | undefined): number | null 
 
 // ---------- 文案 ----------
 
-export const CHANNELS = ['api', 'app', 'web'] as const
-/** 渠道 web 同时包含网页端采集（web_collector，网页节点）与旧桌面网页采集（domestic_collector），统称「网页」。 */
-const CHANNEL_LABELS: Readonly<Record<string, string>> = {
-  api: 'API',
-  app: 'App',
-  web: '网页',
+/** 渠道 web 同时包含网页端采集（web_collector，网页节点）与历史的桌面网页采集（domestic_collector）。 */
+export const CHANNELS = ['app', 'web', 'api'] as const satisfies readonly MonitoringChannel[]
+export const CHANNEL_OPTIONS = CHANNELS.map((value) => ({
+  value,
+  label: routeChannelLabel(value),
+}))
+
+/** 平台的固定顺序：国内在前，与模型目录同序。 */
+const PLATFORMS: readonly string[] = [...DOMESTIC_ENGINES, ...INTERNATIONAL_ENGINES]
+/** 轮次的平台筛选项，按国内 / 国外分组；selected 不在目录里（历史平台）时追加，避免选中项从下拉里消失。 */
+export function platformOptions(selected?: string | null) {
+  const values = selected && !PLATFORMS.includes(selected) ? [...PLATFORMS, selected] : PLATFORMS
+  return groupOptions(values.map((value) => ({ value, label: resolveModelName(value) })))
 }
-export const channelLabel = (channel: string) => CHANNEL_LABELS[channel] ?? channel
 
 /** 轮次筛选接受的 Provider（与后端 AdminMonitoringRules.RunProviders 相同），顺序即下拉顺序。 */
 export const PROVIDERS = [
@@ -66,10 +77,12 @@ const PROVIDER_LABELS: Readonly<Record<string, string>> = {
   packy_qwen: '千问 API',
   packy_glm: '智谱 API',
   packy_kimi: 'Kimi API',
-  packy_yuanbao: '元宝 API',
+  packy_yuanbao: '腾讯元宝 API',
   app_collector: 'App 采集',
   web_collector: '网页端采集',
   domestic_collector: '桌面网页采集',
+  // 轮次的目标只到平台，实际渠道看 channels；不是筛选项。
+  domestic_platform: '国内平台',
   unknown: '未知 Provider',
 }
 /** Provider 显示名；不认识的原样显示。 */
@@ -137,27 +150,34 @@ export function outcomeInfo(outcome: string): { label: string; tone: TagTone } {
 
 const KIND_LABELS: Readonly<Record<string, string>> = {
   daily: '每日监控',
-  app: 'App 采集',
-  web: '网页端计划',
+  domestic: '国内平台',
+  app: 'App 采集（历史）',
+  web: '网页端计划（历史）',
   custom: '自定义计划',
 }
-export const KINDS: readonly MonitoringScheduleKind[] = ['daily', 'app', 'web', 'custom']
+export const KINDS: readonly MonitoringScheduleKind[] = [
+  'daily',
+  'domestic',
+  'app',
+  'web',
+  'custom',
+]
 export const kindLabel = (kind: string) => KIND_LABELS[kind] ?? kind
 const VARIANT_LABELS: Readonly<Record<string, string>> = {
   main: '主计划',
+  domestic: '国内平台计划',
   night: '凌晨计划（已停用）',
-  app: 'App 计划',
+  app: 'App 计划（已停用）',
   app_evening: 'App 晚间计划（已停用）',
-  web: '网页端计划',
+  web: '网页端计划（已停用）',
   custom: '自定义',
 }
-/** 每天只有一轮后退役的两个附属计划：只出现在历史时隙里，时刻不读设置，只取时隙键。 */
-export const RETIRED_VARIANTS: ReadonlySet<string> = new Set(['night', 'app_evening'])
+/** 已退役的计划：只出现在历史时隙里，时刻不读设置，只取时隙键。 */
+export const RETIRED_VARIANTS: ReadonlySet<string> = new Set(['night', 'app', 'app_evening', 'web'])
 /** 现役系统计划对应的时刻（后台「系统设置」的每日监控时刻，GET /monitoring/round-times）。 */
 const VARIANT_TIMES: Readonly<Record<string, keyof MonitoringRoundTimes>> = {
   main: 'mainLocalTime',
-  app: 'mainLocalTime',
-  web: 'mainLocalTime',
+  domestic: 'mainLocalTime',
 }
 const SLOT_KEY = /^\d{8}T(\d{2})(\d{2})(\d{2})?(?:-|$)/
 /** 时隙键（`yyyyMMddTHHmm`，即时时隙 `yyyyMMddTHHmmss`）里的本地时刻 HH:mm；格式不对返回 null。 */
@@ -166,8 +186,8 @@ export function slotKeyTime(localSlotKey: string | null | undefined): string | n
   return match ? `${match[1]}:${match[2]}` : null
 }
 /**
- * 计划种类的中文名。现役系统计划（主计划、App 计划）传入当前时刻时附上时刻（如「主计划 12:01」）；
- * 已停用的凌晨 / App 晚间计划只在传入时隙键时附上时隙里的实际时刻（如「凌晨计划（已停用） 00:05」），从不读设置。
+ * 计划种类的中文名。现役系统计划（主计划、国内平台计划）传入当前时刻时附上时刻（如「主计划 12:01」）；
+ * 已停用的计划只在传入时隙键时附上时隙里的实际时刻（如「凌晨计划（已停用） 00:05」），从不读设置。
  * 时隙列表不传 times：历史时隙可能按改动前的时刻执行，实际时刻看时隙键。
  */
 export function variantLabel(
@@ -204,6 +224,9 @@ const REASON_LABELS: Readonly<Record<string, string>> = {
   // 网页端计划的时隙复用这个码。
   APP_PLATFORM_UNAVAILABLE: '没有可用的 App / 网页端平台',
   CREDIT_INSUFFICIENT: '积分不足',
+  CREDIT_PARTIAL: '部分提问因积分不足未采集',
+  PLAN_RETIRED: '计划已退役',
+  APP_NOT_COLLECTED_CITATIONS: '未获取到足够的引用来源',
   CLORO_KEY_POOL_EXHAUSTED: 'Cloro key 池耗尽',
   TARGET_UNAVAILABLE: '目标不可用',
   RESOURCE_NOT_FOUND: '资源不存在',
@@ -217,7 +240,7 @@ const REASON_LABELS: Readonly<Record<string, string>> = {
   CLORO_TARGETS_SKIPPED: '部分 Cloro 目标被跳过',
   PROVIDER_TARGETS_SKIPPED: '部分 Provider 目标被跳过',
   MODEL_TARGETS_SKIPPED: '部分模型被显示开关或套餐裁掉',
-  APP_SELECTION_TRIMMED: 'App 选择被裁剪',
+  APP_SELECTION_TRIMMED: '部分提问或平台未纳入',
 }
 export function reasonLabel(code: string | null | undefined): string | null {
   return code ? (REASON_LABELS[code] ?? null) : null
@@ -299,139 +322,111 @@ export function dateOptions(now: number): string[] {
 }
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
-// ---------- 分组：实时与窗口合并、按渠道折叠 ----------
+// ---------- 分组：实时与窗口按平台、再按渠道合并 ----------
 
-export interface MonitoringGroupRow {
-  provider: string
-  engine: string
-  engineName: string
-  channel: string
+export interface MonitoringCounts {
   queued: number
   running: number
   oldestQueuedAt: string | null
   completed: number
   failed: number
   notCollected: number
+  /** 由合计重新算，不是各渠道成功率的平均。 */
   successRate: number | null
-  /** 只有 web 渠道有值。 */
+  /** 备用补采的任务数。 */
+  backupTasks: number
+  /** 只有 web 渠道有值（历史的桌面网页采集）。 */
   collectorFailedTasks: number | null
 }
-export interface ChannelRow {
+export interface ChannelRow extends MonitoringCounts {
   channel: string
-  queued: number
-  running: number
-  oldestQueuedAt: string | null
-  completed: number
-  failed: number
-  notCollected: number
-  /** 由合计重新算，不是各组成功率的平均。 */
-  successRate: number | null
-  collectorFailedTasks: number | null
-  groups: MonitoringGroupRow[]
+}
+export interface PlatformRow extends MonitoringCounts {
+  platformKey: string
+  name: string
+  channels: ChannelRow[]
 }
 
-const groupKey = (group: { provider: string; engine: string }) =>
-  `${group.provider}\u0000${group.engine}`
-const channelIndex = (channel: string) => {
-  const index = (CHANNELS as readonly string[]).indexOf(channel)
-  return index < 0 ? CHANNELS.length : index
-}
+const emptyCounts = (): MonitoringCounts => ({
+  queued: 0,
+  running: 0,
+  oldestQueuedAt: null,
+  completed: 0,
+  failed: 0,
+  notCollected: 0,
+  successRate: null,
+  backupTasks: 0,
+  collectorFailedTasks: null,
+})
 function earlier(a: string | null, b: string | null): string | null {
   if (!a) return b
   if (!b) return a
   return Date.parse(b) < Date.parse(a) ? b : a
 }
-
-/**
- * 实时与窗口两组分组按 (provider, engine) 合并成一张表：只在一边出现的组另一边记 0（成功率为 null）。
- * 顺序：先按渠道（api、app、web、其他），同一渠道内保持服务端顺序（先窗口分组，再补只有实时数据的组）。
- */
-export function mergeGroups(
-  live: readonly AdminMonitoringLiveGroup[] | null | undefined,
-  window: readonly AdminMonitoringWindowGroup[] | null | undefined,
-): MonitoringGroupRow[] {
-  const rows = new Map<string, MonitoringGroupRow>()
-  const row = (group: AdminMonitoringLiveGroup | AdminMonitoringWindowGroup) => {
-    const key = groupKey(group)
-    let current = rows.get(key)
-    if (!current) {
-      current = {
-        provider: group.provider,
-        engine: group.engine,
-        engineName: group.engineName || group.engine,
-        channel: group.channel,
-        queued: 0,
-        running: 0,
-        oldestQueuedAt: null,
-        completed: 0,
-        failed: 0,
-        notCollected: 0,
-        successRate: null,
-        collectorFailedTasks: group.channel === 'web' ? 0 : null,
-      }
-      rows.set(key, current)
-    }
-    return current
-  }
-  for (const group of window ?? []) {
-    const current = row(group)
-    current.completed += count(group.completed)
-    current.failed += count(group.failed)
-    current.notCollected += count(group.notCollected)
-    if (group.collectorFailedTasks !== null && group.collectorFailedTasks !== undefined)
-      current.collectorFailedTasks =
-        (current.collectorFailedTasks ?? 0) + count(group.collectorFailedTasks)
-  }
-  for (const group of live ?? []) {
-    const current = row(group)
-    current.queued += count(group.queued)
-    current.running += count(group.running)
-    current.oldestQueuedAt = earlier(current.oldestQueuedAt, group.oldestQueuedAt)
-  }
-  const merged = [...rows.values()]
-  for (const item of merged)
-    item.successRate = successRate(item.completed, item.failed, item.notCollected)
-  return merged
-    .map((item, index) => ({ item, index }))
-    .sort(
-      (a, b) => channelIndex(a.item.channel) - channelIndex(b.item.channel) || a.index - b.index,
-    )
-    .map(({ item }) => item)
+function addCounts(target: MonitoringCounts, source: MonitoringCounts) {
+  target.queued += source.queued
+  target.running += source.running
+  target.oldestQueuedAt = earlier(target.oldestQueuedAt, source.oldestQueuedAt)
+  target.completed += source.completed
+  target.failed += source.failed
+  target.notCollected += source.notCollected
+  target.backupTasks += source.backupTasks
+  if (source.collectorFailedTasks !== null)
+    target.collectorFailedTasks = (target.collectorFailedTasks ?? 0) + source.collectorFailedTasks
+  target.successRate = successRate(target.completed, target.failed, target.notCollected)
+}
+const orderIn = (order: readonly string[], value: string) => {
+  const index = order.indexOf(value)
+  return index < 0 ? order.length : index
 }
 
 /**
- * 按渠道折叠：固定先列 API、App、网页三行（没有分组时全为 0），其他渠道追加在后。
- * 每行是该渠道各组的合计，成功率由合计重新算；失败的采集任务只在 web 行有值（只统计旧桌面网页采集器，
- * 网页端采集的终态失败按未采集计入检测）。
+ * 实时与窗口两部分合并成「平台 → 渠道」两层：只在一边出现的渠道另一边记 0，平台行是各渠道的合计。
+ * 平台按模型目录顺序（国内在前），目录外的历史平台按服务端顺序排在末尾；渠道按 App、网页端、API。
  */
-export function foldByChannel(groups: readonly MonitoringGroupRow[]): ChannelRow[] {
-  const channels: string[] = [...CHANNELS]
-  for (const group of groups) if (!channels.includes(group.channel)) channels.push(group.channel)
-  return channels.map((channel) => {
-    const members = groups.filter((group) => group.channel === channel)
-    const sum = (pick: (group: MonitoringGroupRow) => number) =>
-      members.reduce((total, group) => total + pick(group), 0)
-    const completed = sum((group) => group.completed)
-    const failed = sum((group) => group.failed)
-    const notCollected = sum((group) => group.notCollected)
-    const collector = members.some((group) => group.collectorFailedTasks !== null)
-    return {
-      channel,
-      queued: sum((group) => group.queued),
-      running: sum((group) => group.running),
-      oldestQueuedAt: members.reduce<string | null>(
-        (oldest, group) => earlier(oldest, group.oldestQueuedAt),
-        null,
-      ),
-      completed,
-      failed,
-      notCollected,
-      successRate: successRate(completed, failed, notCollected),
-      collectorFailedTasks:
-        channel === 'web' || collector ? sum((group) => group.collectorFailedTasks ?? 0) : null,
-      groups: members,
-    }
-  })
+export function mergePlatforms(
+  live: readonly AdminMonitoringPlatformGroup<AdminMonitoringLiveChannel>[] | null | undefined,
+  window: readonly AdminMonitoringPlatformGroup<AdminMonitoringWindowChannel>[] | null | undefined,
+): PlatformRow[] {
+  const platforms = new Map<string, Map<string, ChannelRow>>()
+  const add = (platformKey: string, channel: string, counts: Partial<MonitoringCounts>) => {
+    const channels = platforms.get(platformKey) ?? new Map<string, ChannelRow>()
+    platforms.set(platformKey, channels)
+    const row = channels.get(channel) ?? { channel, ...emptyCounts() }
+    channels.set(channel, row)
+    addCounts(row, { ...emptyCounts(), ...counts })
+  }
+  for (const { platformKey, channels } of window ?? [])
+    for (const row of channels)
+      add(platformKey, row.channel, {
+        completed: count(row.completed),
+        failed: count(row.failed),
+        notCollected: count(row.notCollected),
+        backupTasks: count(row.backupTasks),
+        collectorFailedTasks:
+          row.collectorFailedTasks == null ? null : count(row.collectorFailedTasks),
+      })
+  for (const { platformKey, channels } of live ?? [])
+    for (const row of channels)
+      add(platformKey, row.channel, {
+        queued: count(row.queued),
+        running: count(row.running),
+        oldestQueuedAt: row.oldestQueuedAt,
+      })
+  return [...platforms]
+    .map(([platformKey, channels]) => {
+      const total = emptyCounts()
+      for (const row of channels.values()) addCounts(total, row)
+      return {
+        platformKey,
+        name: resolveModelName(platformKey),
+        ...total,
+        channels: [...channels.values()].sort(
+          (a, b) => orderIn(CHANNELS, a.channel) - orderIn(CHANNELS, b.channel),
+        ),
+      }
+    })
+    .sort((a, b) => orderIn(PLATFORMS, a.platformKey) - orderIn(PLATFORMS, b.platformKey))
 }
 
 // ---------- 时隙原因筛选 ----------
@@ -504,6 +499,12 @@ export interface RunFilters {
   status: MonitoringRunStatus[]
   tenantId: string | null
   siteId: string | null
+  /** 平台代码（engine）。 */
+  platform: string | null
+  channel: MonitoringChannel | null
+  /** 只看含备用补采任务的轮次。 */
+  backupOnly: boolean
+  /** 用于国外与历史数据。 */
   provider: string | null
   /** 失败率不低于（百分比 0–100）；只对已结束的轮次。 */
   minFailurePercent: number | null
@@ -517,6 +518,9 @@ export const EMPTY_RUN_FILTERS: RunFilters = {
   status: [],
   tenantId: null,
   siteId: null,
+  platform: null,
+  channel: null,
+  backupOnly: false,
   provider: null,
   minFailurePercent: null,
   stuckMinutes: null,
@@ -531,6 +535,12 @@ const isRange = (value: unknown): value is RunRange =>
   value === '' || RANGE_OPTIONS.some((item) => item.value === value)
 const isProvider = (value: unknown): value is string =>
   (PROVIDERS as readonly unknown[]).includes(value)
+const isChannel = (value: unknown): value is MonitoringChannel =>
+  (CHANNELS as readonly unknown[]).includes(value)
+/** 平台代码的形状；目录外的历史平台也接受。 */
+const PLATFORM = /^[a-z0-9][a-z0-9_-]{0,63}$/
+const isPlatform = (value: unknown): value is string =>
+  typeof value === 'string' && PLATFORM.test(value)
 const list = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : value == null ? [] : [value]
 function integer(value: unknown, min: number, max: number): number | null {
@@ -554,6 +564,8 @@ export function normalizeRunFilters(input: RunFilters): RunFilters {
     status: RUN_STATUSES.filter((status) => input.status.includes(status)),
     tenantId: input.tenantId?.trim() || null,
     siteId: input.siteId?.trim() || null,
+    platform: isPlatform(input.platform) ? input.platform : null,
+    channel: isChannel(input.channel) ? input.channel : null,
     provider: isProvider(input.provider) ? input.provider : null,
     minFailurePercent: percent(input.minFailurePercent),
     stuckMinutes: integer(input.stuckMinutes, 1, STUCK_MAX),
@@ -563,7 +575,7 @@ export function normalizeRunFilters(input: RunFilters): RunFilters {
   if (filters.minFailurePercent !== null) filters.stuckMinutes = null
   return filters
 }
-/** 路由 query：默认值不写；status 是重复键；minFailure 是百分比；tenantId / siteId 只写 GUID。 */
+/** 路由 query：默认值不写；status 是重复键；minFailure 是百分比；backup=1；tenantId / siteId 只写 GUID。 */
 export function runFiltersToQuery(input: RunFilters): Record<string, string | string[]> {
   const filters = normalizeRunFilters(input)
   const query: Record<string, string | string[]> = {}
@@ -571,6 +583,9 @@ export function runFiltersToQuery(input: RunFilters): Record<string, string | st
   if (filters.status.length) query.status = [...filters.status]
   if (isGuid(filters.tenantId)) query.tenantId = filters.tenantId
   if (isGuid(filters.siteId)) query.siteId = filters.siteId
+  if (filters.platform) query.platform = filters.platform
+  if (filters.channel) query.channel = filters.channel
+  if (filters.backupOnly) query.backup = '1'
   if (filters.provider) query.provider = filters.provider
   if (filters.minFailurePercent !== null) query.minFailure = String(filters.minFailurePercent)
   if (filters.stuckMinutes !== null) query.stuck = String(filters.stuckMinutes)
@@ -584,6 +599,9 @@ export function runFiltersFromQuery(query: Record<string, unknown>): RunFilters 
     status: list(query.status).filter(isRunStatus),
     tenantId: isGuid(query.tenantId) ? query.tenantId : null,
     siteId: isGuid(query.siteId) ? query.siteId : null,
+    platform: isPlatform(query.platform) ? query.platform : null,
+    channel: isChannel(query.channel) ? query.channel : null,
+    backupOnly: query.backup === '1',
     provider: isProvider(query.provider) ? query.provider : null,
     minFailurePercent: percent(query.minFailure),
     stuckMinutes: integer(query.stuck, 1, STUCK_MAX),
@@ -601,6 +619,9 @@ export function buildRunsQuery(
   if (filters.status.length) query.status = [...filters.status]
   if (filters.tenantId) query.tenantId = filters.tenantId
   if (filters.siteId) query.siteId = filters.siteId
+  if (filters.platform) query.platform = filters.platform
+  if (filters.channel) query.channel = filters.channel
+  if (filters.backupOnly) query.backupOnly = true
   if (filters.provider) query.provider = filters.provider
   if (filters.minFailurePercent !== null) query.minFailureRate = filters.minFailurePercent / 100
   if (filters.stuckMinutes !== null) query.stuckMinutes = filters.stuckMinutes
@@ -620,6 +641,9 @@ export function runFiltersKey(filters: RunFilters, includeSystemTenants: boolean
     f.status,
     f.tenantId,
     f.siteId,
+    f.platform,
+    f.channel,
+    f.backupOnly,
     f.provider,
     f.minFailurePercent,
     f.stuckMinutes,
@@ -635,6 +659,9 @@ export function hasRunFilters(input: RunFilters): boolean {
     filters.status.length > 0 ||
     !!filters.tenantId ||
     !!filters.siteId ||
+    !!filters.platform ||
+    !!filters.channel ||
+    filters.backupOnly ||
     !!filters.provider ||
     filters.minFailurePercent !== null ||
     filters.stuckMinutes !== null ||
@@ -777,25 +804,37 @@ export function poolCounts(pool: CloroPool): PoolCounts {
   }
 }
 export interface CapacityRow {
-  platform: string
+  platformKey: string
+  channel: string
   available: boolean
+  paused: boolean
+  pauseReason: string | null
   waiting: number
   inProgress: number
   weeklyCapacity: number
   weeklyDemand: number
   expectedUncollected: number
 }
-/** App 容量一行一个平台；队列以容量视图的平台为准（两者平台代码相同）。 */
-export function capacityRows(views: readonly AppCapacityQueue[]): CapacityRow[] {
-  return views.map((view) => ({
-    platform: view.capacity.platform || view.queue.platformCode,
-    available: view.capacity.available,
-    waiting: count(view.queue.waiting),
-    inProgress: count(view.queue.inProgress),
-    weeklyCapacity: count(view.capacity.weeklyCapacity),
-    weeklyDemand: count(view.capacity.weeklyDemand),
-    expectedUncollected: count(view.capacity.expectedUncollected),
-  }))
+/** 采集容量：每个「平台 + 渠道」一行，按平台目录、再按渠道排列，同一平台的两行相邻。 */
+export function capacityRows(views: readonly CollectionCapacity[]): CapacityRow[] {
+  return views
+    .map((view) => ({
+      platformKey: view.platformKey,
+      channel: view.channel,
+      available: view.capacity.available,
+      paused: view.paused,
+      pauseReason: view.pauseReason,
+      waiting: count(view.queue.waiting),
+      inProgress: count(view.queue.inProgress),
+      weeklyCapacity: count(view.capacity.weeklyCapacity),
+      weeklyDemand: count(view.capacity.weeklyDemand),
+      expectedUncollected: count(view.capacity.expectedUncollected),
+    }))
+    .sort(
+      (a, b) =>
+        orderIn(PLATFORMS, a.platformKey) - orderIn(PLATFORMS, b.platformKey) ||
+        orderIn(CHANNELS, a.channel) - orderIn(CHANNELS, b.channel),
+    )
 }
 
 // ---------- 错误 ----------

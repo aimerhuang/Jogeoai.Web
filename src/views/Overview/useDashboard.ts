@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { withoutLegacyScope } from '@/utils/collectionScope'
+import { withoutLegacyQuery } from '@/utils/legacyQuery'
 import { useRoute, useRouter } from 'vue-router'
 import { analyticsApi } from '@/api/visibility'
 import { brandApi } from '@/api/brand'
@@ -47,7 +47,7 @@ export function useDashboard() {
     void router.replace({ query: withDomainQuery(filtersToQuery(filters.value), route.query) })
   // 旧链接里的渠道 / 设备参数被忽略：初始化时从地址栏移除（下方 watch 只在筛选变化时写入）。
   else {
-    const cleaned = withoutLegacyScope(route.query, ['collectionScope'])
+    const cleaned = withoutLegacyQuery(route.query)
     if (cleaned) void router.replace({ query: cleaned })
   }
   const activeMetric = ref<Metric>('mentionRate')
@@ -85,7 +85,6 @@ export function useDashboard() {
       let previousError = ''
       try {
         previous = await analyticsApi.dashboard(siteId, {
-          collectionScope: 'all',
           parentSnapshotToken: current.meta.snapshotToken,
           compareWindow: 'previous',
         }, signal)
@@ -121,7 +120,6 @@ export function useDashboard() {
           timeZone: params.timeZone,
           view: 'range',
           engine: params.engine,
-          collectionScope: 'all',
           snapshotToken: main.data.value!.current.meta.snapshotToken,
           promptId: params.promptId,
           tag: params.tag,

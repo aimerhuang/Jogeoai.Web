@@ -1,11 +1,27 @@
 import request from '@/utils/request'
 import type { Schema, CursorParams, CursorPage } from '@/types'
 import type { ImportRowPayload } from '@/views/Prompts/create/logic'
-import type { KeywordExpansion, MonitoringEstimate } from '@/views/Prompts/create/types'
+import type { KeywordExpansion } from '@/views/Prompts/create/types'
+import type {
+  PromptImportResult,
+  PromptMonitoringEstimate,
+  PromptMonitoringEstimateRequest,
+  PromptPatch,
+  PromptView,
+  PromptWrite,
+} from './platformContract'
 
-export type PromptViewWithGroup = Schema<'PromptView'>
-export type PromptWriteInput = Schema<'PromptWrite'>
-export type PromptPatchInput = Schema<'PromptPatch'>
+export type {
+  DomesticEligibility,
+  DomesticIneligibleReason,
+  PromptImportResult,
+  PromptMonitoringEstimate,
+  PromptMonitoringEstimateRequest,
+} from './platformContract'
+
+export type PromptViewWithGroup = PromptView
+export type PromptWriteInput = PromptWrite
+export type PromptPatchInput = PromptPatch
 export interface PromptListParams extends CursorParams {
   search?: string
   tagId?: string
@@ -60,29 +76,27 @@ export const promptsApi = {
     data: { rows: Schema<'PromptImportRow'>[]; idempotencyKey: string },
     signal?: AbortSignal,
   ) =>
-    request.post<Schema<'PromptImportResult'>>(`/sites/${siteId}/prompts/import`, data, {
+    request.post<PromptImportResult>(`/sites/${siteId}/prompts/import`, data, {
       signal,
     }),
 
   // 新增监测问题：批量创建（含分组按名称新建、平台范围、来源），幂等
   createBatch: (
     siteId: string,
-    data: { rows: ImportRowPayload[]; idempotencyKey: string; targetKeys?: string[] },
+    data: { rows: ImportRowPayload[]; idempotencyKey: string; platformKeys?: string[] },
     signal?: AbortSignal,
   ) =>
-    request.post<Schema<'PromptImportResult'>>(
+    request.post<PromptImportResult>(
       `/sites/${siteId}/prompts/batch`,
-      { rows: data.rows, targetKeys: data.targetKeys },
+      { rows: data.rows, platformKeys: data.platformKeys },
       { signal, headers: { 'Idempotency-Key': data.idempotencyKey } },
     ),
 
   // 预估本次新增带来的每轮检测与积分（与每日监控预留同一口径）
-  estimate: (
-    siteId: string,
-    data: { newPromptCount: number; targetKeys?: string[] },
-    signal?: AbortSignal,
-  ) =>
-    request.post<MonitoringEstimate>(`/sites/${siteId}/prompt-monitoring/estimate`, data, { signal }),
+  estimate: (siteId: string, data: PromptMonitoringEstimateRequest, signal?: AbortSignal) =>
+    request.post<PromptMonitoringEstimate>(`/sites/${siteId}/prompt-monitoring/estimate`, data, {
+      signal,
+    }),
 
   // 核心词拓展：5 个行业词 + 5 个品牌口碑问题，不扣积分
   expandKeyword: (

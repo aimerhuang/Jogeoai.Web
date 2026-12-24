@@ -2,14 +2,15 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ArrowRight } from 'lucide-vue-next'
-import type { TeamBrandTarget } from '@/api/team'
+import type { TeamPlatform } from '@/api/team'
 import ModelMark from '@/components/common/ModelMark.vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { resolveModelName } from '@/utils/modelName'
 
-/** 大模型监控卡：团队去重引擎图标（最多 6 个 + 「+N」）；「升级解锁 N 个引擎」只在存在下一档时显示，CTA 指向 /subscription（PRD D04）。 */
+/** 大模型监控卡：团队已启用平台图标，每个平台一个（最多 6 个 + 「+N」）；「升级解锁 N 个引擎」只在存在下一档时显示，CTA 指向 /subscription（PRD D04）。 */
 const props = defineProps<{
-  engines: TeamBrandTarget[]
+  engines: TeamPlatform[]
   unlock: number
   loading: boolean
   error: string
@@ -55,11 +56,11 @@ const extra = computed(() => Math.max(0, props.engines.length - MAX_ICONS))
       <ul v-else class="flex flex-wrap items-center gap-2" aria-label="已启用引擎">
         <li
           v-for="engine in shown"
-          :key="`${engine.provider}:${engine.engine}`"
+          :key="engine.platformKey"
           class="inline-flex"
-          :title="engine.displayName"
+          :title="resolveModelName(engine.platformKey, engine.displayName)"
         >
-          <ModelMark :engine="engine.engine" size="lg" />
+          <ModelMark :engine="engine.platformKey" size="lg" />
         </li>
         <li
           v-if="extra"

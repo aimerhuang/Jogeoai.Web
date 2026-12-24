@@ -249,8 +249,7 @@ onMounted(() => window.addEventListener('beforeunload', beforeUnload))
         <span v-else class="ml-auto text-xs text-muted-foreground">尚未修改过，使用默认时刻</span>
       </div>
       <p class="mt-1 text-sm text-muted-foreground">
-        每天只有一轮监控，在这个时刻开始执行（官方接口、国外大模型与国内手机 App
-        相同），按各品牌自己的时区解释，作用于所有团队的系统监控计划。
+        每天只有一轮监控，在这个时刻开始执行（国内与国外大模型相同），按各品牌自己的时区解释，作用于所有团队的系统监控计划。
       </p>
       <p v-if="loadError" role="alert" class="mt-2 text-sm text-rose-700">
         重新读取失败：{{ loadError }}

@@ -10,7 +10,6 @@ import {
   quotaTone,
   subscriptionStartedText,
   teamInitial,
-  uniqueEngines,
   type TeamSummaryTotals,
 } from '@/views/Team/Settings/logic'
 
@@ -22,6 +21,7 @@ const plan = (code: string, overrides: Partial<SubscriptionPlan> = {}): Subscrip
   limits: { maxBrands: 1, maxMembers: 3, maxPrompts: 100, maxCompetitorsPerBrand: 2 },
   signupCredits: 500,
   monthlyCredits: 6400,
+  pricing: { monthlyPrice: null, quarterlyDiscount: null, yearlyDiscount: null },
   dailyMonitoringLimit: 3,
   engineCount: 3,
   features: {
@@ -193,25 +193,15 @@ describe('计量中心卡', () => {
 })
 
 describe('大模型监控配置卡', () => {
-  const targets = [
-    { provider: 'cloro', engine: 'chatgpt', displayName: 'ChatGPT' },
-    { provider: 'domestic_collector', engine: 'chatgpt', displayName: 'ChatGPT（国内）' },
-    { provider: 'cloro', engine: 'doubao', displayName: '豆包' },
-    { provider: 'cloro', engine: 'DeepSeek', displayName: 'DeepSeek' },
-    { provider: 'cloro', engine: 'deepseek', displayName: 'DeepSeek' },
+  const platforms = [
+    { platformKey: 'chatgpt', displayName: 'chatgpt' },
+    { platformKey: 'doubao', displayName: '豆包' },
+    { platformKey: 'deepseek', displayName: 'DeepSeek' },
   ]
-  it('按引擎去重（忽略 provider 与大小写），保留首次出现顺序', () => {
-    expect(uniqueEngines(targets).map((item) => item.engine)).toEqual([
-      'chatgpt',
-      'doubao',
-      'DeepSeek',
-    ])
-    expect(uniqueEngines(undefined)).toEqual([])
-  })
-  it('平台数为去重引擎数，频次来自套餐 dailyMonitoringLimit', () => {
-    const card = monitoringCard(summary(targets), plan('basic'))
+  it('平台数直接取后端去重后的列表，频次来自套餐 dailyMonitoringLimit', () => {
+    const card = monitoringCard(summary(platforms), plan('basic'))
     expect(card.value).toBe('3 个平台已启用')
-    expect(card.engines).toHaveLength(3)
+    expect(card.engines).toEqual(platforms)
     expect(card.foot).toBe('3 次/天 · 前往配置')
   })
   it('无汇总为「—」；无套餐只显示「前往配置」', () => {

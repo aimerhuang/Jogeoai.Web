@@ -84,7 +84,7 @@ const failureTitle = computed(() =>
       <div v-else class="space-y-8">
         <header>
           <p class="mb-2 break-words text-sm font-medium text-primary">
-            {{ result.category }} · {{ platforms }} 个 AI App
+            {{ result.category }} · {{ platforms }} 个 AI 平台
           </p>
           <h1 class="text-figure font-semibold tracking-tight">AI 搜索品牌可见度体检简报</h1>
           <p v-if="report.partial" class="mt-3 text-sm text-muted-foreground">

@@ -49,8 +49,13 @@ const row = (overrides: Partial<AuditLog> = {}): AuditLog => ({
 })
 
 describe('中文名', () => {
-  it('16 个动作与 11 种目标类型有中文名，未知值显示原文', () => {
-    expect(ACTION_OPTIONS).toHaveLength(16)
+  it('18 个动作与 11 种目标类型有中文名，未知值显示原文', () => {
+    expect(ACTION_OPTIONS).toHaveLength(18)
+    // 国内平台主备渠道与切换时刻（迁移 093）；历史动作名不变，目标类型未知时显示原文。
+    expect(actionLabel('collection_route.set')).toBe('主备渠道修改')
+    expect(actionLabel('collection_route_settings.set')).toBe('切换时刻修改')
+    expect(actionLabel('feature_flag.collection_channel.set')).toBe('采集渠道开关')
+    expect(targetTypeLabel('collection_route')).toBe('collection_route')
     // 任务监控「全局补采」（2026-12-17）：目标沿用 feature_flag。
     expect(actionLabel('collection.global_backfill_today')).toBe('全局补采')
     // 后台「系统设置」的每日监控时刻（迁移 087）：目标沿用 feature_flag。

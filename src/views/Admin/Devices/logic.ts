@@ -15,6 +15,87 @@ export function isWebBinding(binding: Pick<Binding, 'channel'>): boolean {
   return binding.channel?.trim().toLowerCase() === 'web'
 }
 
+/** 终端类型：App 模拟器或网页节点。后端不给出，按绑定推断；没有绑定或没读到时为 null。 */
+export type TerminalKind = 'app' | 'web'
+export const TERMINAL_KINDS: readonly { value: TerminalKind; label: string }[] = [
+  { value: 'app', label: 'App 模拟器' },
+  { value: 'web', label: '网页节点' },
+]
+/** 按绑定推断终端与设备的类型；只要有一条 App 绑定就算 App。 */
+export function bindingKinds(
+  bindings: readonly Pick<Binding, 'nodeId' | 'deviceId' | 'channel'>[],
+) {
+  const kinds = new Map<string, TerminalKind>()
+  const deviceKey = (nodeId: string, deviceId: string) => `${nodeId}/${deviceId.toLowerCase()}`
+  for (const binding of bindings) {
+    const kind = isWebBinding(binding) ? 'web' : 'app'
+    for (const key of [binding.nodeId, deviceKey(binding.nodeId, binding.deviceId)])
+      if (kind === 'app' || !kinds.has(key)) kinds.set(key, kind)
+  }
+  return {
+    node: (nodeId: string): TerminalKind | null => kinds.get(nodeId) ?? null,
+    device: (nodeId: string, deviceId: string): TerminalKind | null =>
+      kinds.get(deviceKey(nodeId, deviceId)) ?? null,
+  }
+}
+export type BindingKinds = ReturnType<typeof bindingKinds>
+
+export interface TerminalTerms {
+  /** 终端上的一台设备。 */
+  device: string
+  /** 设备配额的名称与说明。 */
+  quota: string
+  quotaHint: string
+  accountsHint: string
+}
+const TERMS: Record<TerminalKind | 'unknown', TerminalTerms> = {
+  app: {
+    device: '模拟器',
+    quota: '模拟器台数',
+    quotaHint: '填这台电脑上实际的模拟器台数；配额内的模拟器接入后自动生效。',
+    accountsHint: '这台模拟器上登记的 App 账号，以及其中当前可以派发任务的数量',
+  },
+  web: {
+    device: '浏览器',
+    quota: '账号数',
+    quotaHint:
+      '填这台电脑上登录的平台账号数，每个账号使用一个独立的浏览器；配额内的账号接入后自动生效。',
+    accountsHint: '这个浏览器登录的平台账号，以及其中当前可以派发任务的数量',
+  },
+  unknown: {
+    device: '设备',
+    quota: '设备数',
+    quotaHint: '填这台电脑上实际的设备数；配额内的设备接入后自动生效。',
+    accountsHint: '这台设备上登记的账号，以及其中当前可以派发任务的数量',
+  },
+}
+/** 终端与设备的称呼：网页节点用「浏览器」「账号」，类型未知时用中性说法。 */
+export const terminalTerms = (kind: TerminalKind | null): TerminalTerms => TERMS[kind ?? 'unknown']
+
+const STOP_REASONS: Record<NonNullable<Binding['stopReason']>, string> = {
+  login_required: '需要登录',
+  challenge_required: '需要人工验证',
+  device_offline: '模拟器掉线',
+  contract_changed: '页面合同变更',
+  contract_unverified: '页面合同待审阅',
+  version_mismatch: '版本不匹配',
+  emulator_rejected: 'App 拒绝模拟器',
+  disabled_by_operator: '运营停用',
+}
+const WEB_STOP_REASONS: Partial<typeof STOP_REASONS> = {
+  login_required: '账号需要登录',
+  device_offline: '浏览器掉线',
+  contract_changed: '网页结构变更',
+  contract_unverified: '网页适配待审阅',
+  version_mismatch: '浏览器版本不匹配',
+  emulator_rejected: '平台拒绝该浏览器',
+}
+export function stopReasonText(binding: Pick<Binding, 'channel' | 'stopReason'>): string {
+  const reason = binding.stopReason
+  if (!reason) return ''
+  return (isWebBinding(binding) && WEB_STOP_REASONS[reason]) || STOP_REASONS[reason] || reason
+}
+
 export function groupDevices(nodes: Terminal[], devices: Device[]): TerminalGroup[] {
   const grouped = new Map(
     nodes.map((terminal) => [terminal.nodeId, { terminal, devices: [] as Device[] }]),
@@ -71,11 +152,6 @@ export const deviceCategories = [
   { value: 'unknown', label: '无法确认' },
 ] as const
 export const deviceFields = {
-  quota: { label: '模拟器数 / 上限', hint: '这台终端已登记的模拟器数，和允许登记的上限' },
-  accounts: {
-    label: '可用账号 / 账号数',
-    hint: '这台模拟器上登记的 App 账号，以及其中当前可以派发任务的数量',
-  },
   version: { label: '采集端版本', hint: '采集程序的构建版本' },
   contact: { label: '最近联系', hint: '服务端最后一次收到这台终端请求的时间' },
   ip: { label: '来源 IP', hint: '最后一次上报的来源地址' },
@@ -106,7 +182,7 @@ export function terminalDescription(node: Terminal, now: number) {
     case 'online': {
       const last = node.lastSeenAt
         ? `${durationSince(node.lastSeenAt, now)}前上报`
-        : '尚未收到模拟器上报'
+        : '尚未收到设备上报'
       return node.processStartedAt
         ? `${last}；采集程序已运行 ${durationSince(node.processStartedAt, now)}。`
         : `${last}；采集程序启动时间未上报。`
@@ -246,7 +322,12 @@ export function localDeadline(createdAt: string, expiresAt: string, receivedAt: 
   const lifetime = Date.parse(expiresAt) - Date.parse(createdAt)
   return Number.isFinite(lifetime) && lifetime > 0 ? receivedAt + lifetime : Date.parse(expiresAt)
 }
-export function activationCommand(origin: string, code: string): string | null {
+/** 激活命令：App 终端用参数传地址与授权码，网页节点按采集端约定用环境变量。 */
+export function activationCommand(
+  origin: string,
+  code: string,
+  kind: TerminalKind = 'app',
+): string | null {
   if (
     !/^https?:\/\/(?:[a-z\d.-]+|\[[a-f\d:]+\])(?::\d{1,5})?\/?$/i.test(origin) ||
     !/^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){2}$/.test(code)
@@ -255,7 +336,10 @@ export function activationCommand(origin: string, code: string): string | null {
   try {
     const api = new URL(origin).origin
     // IPv6 字面量的方括号在 zsh 里是通配符，要加引号；上面的白名单保证地址里没有引号。
-    return `pnpm --silent collector:app:activate --api ${api.includes('[') ? `'${api}'` : api} ${code}`
+    const quoted = api.includes('[') ? `'${api}'` : api
+    return kind === 'web'
+      ? `JOGEOAI_API_URL=${quoted} WEB_NODE_ACTIVATION_CODE=${code} pnpm --silent collector:web:activate`
+      : `pnpm --silent collector:app:activate --api ${quoted} ${code}`
   } catch {
     return null
   }
@@ -273,12 +357,12 @@ export interface EnrollmentForm {
   ttlMinutes: number
   note: string
 }
-export function validateEnrollmentForm(form: EnrollmentForm) {
+export function validateEnrollmentForm(form: EnrollmentForm, kind: TerminalKind = 'app') {
   const errors: Partial<Record<keyof EnrollmentForm, string>> = {}
   if (form.name.trim().length < 1 || form.name.trim().length > 64)
     errors.name = '终端名称须为 1–64 个字符。'
   if (!Number.isInteger(form.maxDevices) || form.maxDevices < 1 || form.maxDevices > 64)
-    errors.maxDevices = '模拟器台数须为 1–64 之间的整数。'
+    errors.maxDevices = `${terminalTerms(kind).quota}须为 1–64 之间的整数。`
   if (![10, 30, 120, 1440].includes(form.ttlMinutes)) errors.ttlMinutes = '请选择有效期。'
   if (form.note.length > 255) errors.note = '备注最多 255 个字符。'
   return errors
@@ -290,11 +374,11 @@ const positiveSeconds = (value: unknown) => {
   const seconds = value == null || value === '' ? Number.NaN : Number(value)
   return Number.isFinite(seconds) && seconds > 0 ? seconds : null
 }
-/** 「近期未上报此模拟器」的阈值（毫秒）：max(90 秒, 3 × 心跳间隔)；心跳间隔取不到时按 60 秒。 */
+/** 「近期未上报此设备」的阈值（毫秒）：max(90 秒, 3 × 心跳间隔)；心跳间隔取不到时按 60 秒。 */
 export function staleReportThresholdMs(heartbeatSeconds: unknown) {
   return Math.max(90, 3 * (positiveSeconds(heartbeatSeconds) ?? LEGACY_HEARTBEAT_SECONDS)) * 1000
 }
-/** 终端最近一次上报比这台模拟器的最近上报晚出一个阈值以上：终端还在上报，但近期的上报里没有它。 */
+/** 终端最近一次上报比这台设备的最近上报晚出一个阈值以上：终端还在上报，但近期的上报里没有它。 */
 export function deviceReportStale(
   terminalLastSeenAt: string | null | undefined,
   deviceLastReportedAt: string | null | undefined,

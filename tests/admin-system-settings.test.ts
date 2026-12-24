@@ -31,6 +31,7 @@ import {
   saveSuccessMessage,
   validateForm,
   type RoundTimesForm,
+  ROUNDS,
 } from '@/views/Admin/SystemSettings/logic'
 
 const settings: MonitoringRoundTimesSettings = {
@@ -92,15 +93,16 @@ describe('表单 → PUT 请求体', () => {
     expect(isDefault(form(), settings.defaults)).toBe(true)
     expect(isDefault(form({ mainLocalTime: '00:01' }), settings.defaults)).toBe(false)
   })
-  it('确认框说明影响：两个渠道同一时刻，总是提示在途 App 截止随之调整', () => {
+  it('确认框说明影响：国内与国外同一时刻，总是提示国内平台在途截止随之调整；不提采集渠道', () => {
     const lines = impactLines()
-    expect(lines).toContain('国内手机 App 在途周期的截止时间会同步移到新时刻（改早不会丢掉一轮）。')
+    expect(lines).toContain('国内平台在途任务的截止时间会随新时刻同步调整（改早不会丢掉一轮）。')
     expect(lines.join()).toContain('从下一个时隙起')
-    expect(lines.join()).not.toMatch(/凌晨|晚间/)
+    expect(lines.join()).not.toMatch(/凌晨|晚间|App|官方接口|渠道/)
+    expect(ROUNDS[0]!.scope).not.toMatch(/App|官方接口|渠道/)
   })
   it('保存成功提示对齐的计划数与任务数', () => {
     expect(saveSuccessMessage({ settings, alignedPlanCount: 12, adjustedTaskCount: '3' })).toBe(
-      '已保存：对齐了 12 个系统监控计划，3 个国内手机 App 任务的截止时间移到了新时刻。',
+      '已保存：对齐了 12 个系统监控计划，3 个国内平台任务的截止时间随之调整。',
     )
   })
   it('409 后判断是否被他人修改：时刻或最后修改时间不同即为已修改', () => {
@@ -179,10 +181,11 @@ describe('接口、共享时刻与路由', () => {
     await expect(loadMonitoringRoundTimes()).resolves.toEqual({ mainLocalTime: '11:00' })
     expect(failing).toHaveBeenCalledTimes(2)
   })
-  it('任务监控的计划种类：现役系统计划附当前时刻；已停用的凌晨 / App 晚间计划只取时隙键里的时刻', () => {
+  it('任务监控的计划种类：现役系统计划附当前时刻；已停用的计划只取时隙键里的时刻', () => {
     const custom = { mainLocalTime: '10:30' }
     expect(variantLabel('main', custom)).toBe('主计划 10:30')
-    expect(variantLabel('app', custom)).toBe('App 计划 10:30')
+    expect(variantLabel('domestic', custom)).toBe('国内平台计划 10:30')
+    expect(variantLabel('app', custom)).toBe('App 计划（已停用）')
     expect(variantLabel('night', custom)).toBe('凌晨计划（已停用）')
     expect(variantLabel('app_evening', custom)).toBe('App 晚间计划（已停用）')
     expect(variantLabel('night', custom, '20261215T0005')).toBe('凌晨计划（已停用） 00:05')

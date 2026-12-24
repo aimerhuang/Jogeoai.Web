@@ -1,4 +1,6 @@
+import type { SiteTargets } from '@/api/collection'
 import type { Brand, Schema } from '@/types'
+import { resolveModelName } from '@/utils/modelName'
 import { toCount } from '@/views/Subscription/logic'
 
 type PlanUsage = Schema<'PlanUsageView'>
@@ -234,8 +236,23 @@ export function toCompetitorWrite(
   }
 }
 
-// 矩阵纯函数与类型已移到 ../monitoringMatrix（品牌与团队默认配置弹窗共用），此处再导出，原有 import 路径不变。
-export * from '../monitoringMatrix'
+// ---------- 已启用平台 ----------
+
+export interface EnabledPlatform {
+  platformKey: string
+  label: string
+  available: boolean
+}
+/** 品牌已启用的平台，每个平台一项；暂不可用的保留并标记，恢复后自动采集。 */
+export function enabledPlatforms(siteTargets: SiteTargets | null | undefined): EnabledPlatform[] {
+  return (siteTargets?.platforms ?? [])
+    .filter((item) => item.enabled)
+    .map((item) => ({
+      platformKey: item.platformKey,
+      label: resolveModelName(item.platformKey, item.displayName),
+      available: item.available,
+    }))
+}
 
 /** 识别配置变化后 Worker 会在合并等待后自动全站重新分析（AnalysisRebuild，约 1–2 分钟）。 */
 export const REANALYSIS_NOTICE = '识别配置已更新，约 1–2 分钟后自动重新分析历史回答。'

@@ -420,30 +420,21 @@ describe('域名详情纯函数', () => {
       query: { citedDomain: 'd.com', from: '2026-10-06', to: '2026-10-19' },
     })
     expect(answerRecordsLink('d.com', period, 'doubao').query.engine).toBe('doubao')
-    // 带快照 meta 时只承接 all 口径；同一模型复用快照，换模型时作为父快照。旧前端签发的口径不回传。
+    // 带快照 meta 时：同一模型复用快照，换模型时作为父快照。
     const scoped = (filters: Record<string, unknown>) =>
       ({ ...meta(), filters: { ...(meta().filters as object), ...filters } }) as never
-    const all = scoped({ collectionScope: 'all', engines: ['doubao'] })
+    const all = scoped({ engines: ['doubao'] })
     expect(answerRecordsLink('d.com', period, 'doubao', all).query).toEqual({
       citedDomain: 'd.com',
       from: '2026-10-06',
       to: '2026-10-19',
-      collectionScope: 'all',
       snapshotToken: 'snap-1',
       engine: 'doubao',
     })
     expect(answerRecordsLink('d.com', period, 'qwen', all).query).toMatchObject({
-      collectionScope: 'all',
       parentSnapshotToken: 'snap-1',
       engine: 'qwen',
     })
-    const legacy = scoped({ collectionScope: 'web', engines: [] })
-    expect(answerRecordsLink('d.com', period, '', legacy).query).toEqual({
-      citedDomain: 'd.com',
-      from: '2026-10-06',
-      to: '2026-10-19',
-    })
-    expect(answerRecordsLink('d.com', period, '', all).query).not.toHaveProperty('device')
     expect(answerRecordsLink('d.com', null).query).toEqual({ citedDomain: 'd.com' })
   })
 

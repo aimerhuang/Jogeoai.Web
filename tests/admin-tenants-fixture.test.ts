@@ -159,7 +159,6 @@ describe('后台租户夹具：列表', () => {
       brands: { current: 2, limit: 3 },
       prompts: { current: 10, limit: null },
       members: { current: 4, limit: 10 },
-      appChannelOpen: true,
     })
     expect(row(tenantId('施罗德工业')).members).toEqual({ current: 39, limit: null })
     expect(row(tenantId('南山医疗'))).toMatchObject({
@@ -170,7 +169,7 @@ describe('后台租户夹具：列表', () => {
     })
     expect(row(tenantId('武汉中仪'))).toMatchObject({ status: 'suspended', owner: null })
   })
-  it('筛选：搜索、租户 ID、成员邮箱、状态、套餐、到期与天数窗口、App 渠道，可以组合', async () => {
+  it('筛选：搜索、租户 ID、成员邮箱、状态、套餐、到期与天数窗口，可以组合', async () => {
     const { get, all, tenantId } = await fixture()
     const total = all('/admin/tenants').length
     expect(names(get('/admin/tenants?q=%20优联%20').body.items)).toEqual(['优联'])
@@ -220,15 +219,6 @@ describe('后台租户夹具：列表', () => {
       get('/admin/tenants?q=瀚海咨询&expiringWithinDays=30').body.items[0].plan.expiryState,
     ).toBe('none')
     expect(all('/admin/tenants?expiry=expiring&expiringWithinDays=90').length).toBeGreaterThan(2)
-    const open = all('/admin/tenants?appChannelOpen=true')
-    const closed = all('/admin/tenants?appChannelOpen=FALSE')
-    expect(open.length + closed.length).toBe(total)
-    expect(open.every((item) => item.appChannelOpen)).toBe(true)
-    expect(closed.some((item) => item.appChannelOpen)).toBe(false)
-    expect(names(open)).toContain('优联')
-    expect(names(get('/admin/tenants?status=frozen&appChannelOpen=true').body.items)).toEqual([
-      '北辰传媒（已冻结）',
-    ])
     expect(get('/admin/tenants?status=frozen&planCode=pro').body.items).toEqual([])
   })
   it('参数非法：INVALID_LIMIT / INVALID_QUERY / INVALID_CURSOR 各有触发条件，框架默认 400 不带错误码', async () => {
@@ -255,12 +245,7 @@ describe('后台租户夹具：列表', () => {
     }
     expect(get(`/admin/tenants?q=${'长'.repeat(200)}`).status).toBe(200)
     expect(get('/admin/tenants?expiringWithinDays=90&limit=100').status).toBe(200)
-    for (const query of [
-      'tenantId=abc',
-      'appChannelOpen=yes',
-      'limit=abc',
-      'expiringWithinDays=x',
-    ]) {
+    for (const query of ['tenantId=abc', 'limit=abc', 'expiringWithinDays=x']) {
       const reply = get(`/admin/tenants?${query}`)
       expect([query, reply.status, reply.body.error]).toEqual([query, 400, undefined])
     }
@@ -311,7 +296,6 @@ describe('后台租户夹具：详情', () => {
         articleRecommendation: true,
         geoAgent: false,
       },
-      appChannelOpen: true,
       isFreeCheckTenant: false,
       activeMcpTokenCount: 7,
     })

@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { withoutLegacyScope } from '@/utils/collectionScope'
+import { withoutLegacyQuery } from '@/utils/legacyQuery'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { monitoringApi } from '@/api/answer'
@@ -44,9 +44,9 @@ export function useAnswerList() {
     (initial.checkId || initial.filters.promptIds.length || initial.filters.snapshotToken || initial.filters.parentSnapshotToken)
   )
     void router.replace({ query: filtersToQuery(filters.value) })
-  // 旧链接里的设备、非 all 渠道与已删除的采集状态参数被忽略：初始化时从地址栏移除。
+  // 旧链接里的采集渠道参数与已删除的采集状态参数被忽略：初始化时从地址栏移除。
   else {
-    const cleaned = withoutLegacyScope(route.query, ['status'])
+    const cleaned = withoutLegacyQuery(route.query, ['status'])
     if (cleaned) void router.replace({ query: cleaned })
   }
 
@@ -136,13 +136,12 @@ export function useAnswerList() {
           snapshotToken: seedOrToken,
           cursor: pages[index - 1]?.nextCursor ?? undefined,
         })
-        // 旧链接只有快照没有版本标记，时间、渠道等统计范围由服务端冻结值决定。
+        // 旧链接只有快照没有版本标记，时间等统计范围由服务端冻结值决定。
         if (filters.value.snapshotToken) {
           delete params.from
           delete params.to
           delete params.timeZone
         } else {
-          params.collectionScope ??= 'all'
           if (!seedOrToken && filters.value.parentSnapshotToken)
             params.parentSnapshotToken = filters.value.parentSnapshotToken
           if (filters.value.parentSnapshotToken && (filters.value.citedDomain || 'preset' in filters.value.range)) {
@@ -175,7 +174,7 @@ export function useAnswerList() {
       loaded.value = true
     } catch (failure) {
       if (id !== generation || current.signal.aborted) return
-      // 口碑快照已过期或与筛选不匹配（切换渠道已在筛选变化时丢弃令牌，这里处理其他原因）：
+      // 口碑快照已过期或与筛选不匹配：
       // 丢弃令牌，按同样的筛选建立新快照（筛选变化的同步监听会重置并重载）。
       if ((seed || filters.value.parentSnapshotToken) && (citationNeedsRefresh(failure) || isFilterMismatch(failure))) {
         filters.value = { ...filters.value, snapshotToken: '', parentSnapshotToken: undefined }
@@ -266,16 +265,6 @@ export function useAnswerList() {
       if (skipNextFilterChange) {
         skipNextFilterChange = false
         syncQuery()
-        return
-      }
-      // 切换渠道时，原报表的种子快照或父快照冻结的是旧渠道：先丢弃令牌再按新筛选查询，不等后端 400 再提示。
-      // 同步重新赋值会立即再次触发本监听，由那一次重置并重载。
-      if (
-        (filters.value.snapshotToken || filters.value.parentSnapshotToken) &&
-        previous !== undefined &&
-        (JSON.parse(previous) as AnswerFilters).collectionScope !== filters.value.collectionScope
-      ) {
-        filters.value = { ...filters.value, snapshotToken: '', parentSnapshotToken: undefined }
         return
       }
       pinned = false

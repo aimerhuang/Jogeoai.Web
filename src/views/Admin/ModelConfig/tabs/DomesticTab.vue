@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { History, Info, Loader2, PlugZap } from 'lucide-vue-next'
+import type { RouteChannel } from '@/api/platformRoutes'
 import ModelMark from '@/components/common/ModelMark.vue'
 import { tagClass } from '@/components/common/tag'
 import { Button } from '@/components/ui/button'
@@ -15,14 +16,20 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { formatDate } from '@/utils/format'
+import CitationChecksSheet from '../components/CitationChecksSheet.vue'
 import ConnectionForm from '../components/ConnectionForm.vue'
+import RouteCard from '../components/RouteCard.vue'
+import RouteDialog from '../components/RouteDialog.vue'
 import StatusDot from '../components/StatusDot.vue'
+import SwitchHoursDialog from '../components/SwitchHoursDialog.vue'
 import TestResult from '../components/TestResult.vue'
 import { useModelConfig } from '../context'
 import { answerDraft, canBackfill } from '../logic'
+import { routeSummary } from '../routes'
 
-const { page, domestic, channelList, toggleVisibility, requestBackfill } = useModelConfig()
-const { visibility, busy, feedback, testResults, backfill } = page
+const { page, domestic, channelList, routeList, toggleVisibility, requestBackfill } =
+  useModelConfig()
+const { visibility, routes, routeMetrics, busy, feedback, testResults, backfill } = page
 const route = useRoute()
 const router = useRouter()
 
@@ -44,6 +51,33 @@ watch(
 function select(engine: unknown) {
   if (typeof engine === 'string' && engine !== route.params.engine)
     void router.push({ name: 'AdminModelDomestic', params: { engine } })
+}
+
+// 采集方式的弹窗与明细侧栏：切换模型时关闭。
+const editing = ref(false)
+const adjusting = ref(false)
+const checks = shallowRef<{ channel: RouteChannel } | null>(null)
+watch(
+  () => route.params.engine,
+  () => {
+    editing.value = adjusting.value = false
+    checks.value = null
+  },
+)
+// 设置读不回来或平台不存在时弹窗随之消失，这里同步关闭，避免重试成功后又自动弹出。
+watch(
+  () => !!selected.value?.route,
+  (present) => {
+    if (!present) editing.value = adjusting.value = false
+  },
+)
+function openRoute() {
+  page.clearFeedback('routes')
+  editing.value = true
+}
+function openSwitchHours() {
+  page.clearFeedback('routes')
+  adjusting.value = true
 }
 
 const apiChannelClosed = computed(
@@ -116,19 +150,17 @@ async function test() {
         class="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border bg-card px-4 py-4 sm:px-5"
       >
         <ModelMark :engine="selected.engine" size="lg" />
-        <div class="min-w-0 flex-1">
+        <!-- 窄屏时名称与说明占满图标右侧，按钮和开关换到下一行。 -->
+        <div class="min-w-0 flex-1 basis-[calc(100%-4rem)] sm:basis-0">
           <h3 class="flex flex-wrap items-center gap-2 text-base font-semibold">
             {{ selected.name
             }}<span :class="tagClass(selected.state.tone)">{{ selected.state.label }}</span>
           </h3>
           <p class="mt-0.5 text-xs text-muted-foreground tabular-nums">
-            <template v-if="selected.state.reason">{{ selected.state.reason }} · </template
-            >{{
-              selected.settings?.updatedAt
-                ? `更新于 ${formatDate(selected.settings.updatedAt)}`
-                : selected.answerId
-                  ? '尚无更新'
-                  : '仅可通过 App 渠道采集'
+            {{
+              [selected.route && routeSummary(selected.route), selected.state.reason]
+                .filter(Boolean)
+                .join(' · ') || '采集方式未读到'
             }}
           </p>
         </div>
@@ -162,40 +194,47 @@ async function test() {
         </p>
       </section>
 
+      <RouteCard
+        :platform-key="selected.engine"
+        :routes="routes"
+        :metrics="routeMetrics"
+        @retry="routes.reload()"
+        @retry-metrics="routeMetrics.reload()"
+        @edit="openRoute"
+        @adjust="openSwitchHours"
+        @checks="(channel) => (checks = { channel })"
+      />
+
+      <!-- 官方接口只供公开行业榜单使用；没有该接口的模型不显示。 -->
       <p
         v-if="apiChannelClosed && selected.answerId"
         role="status"
         class="flex items-start gap-2 rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground sm:px-5"
       >
         <Info class="mt-0.5 size-4 shrink-0" />「国内 API
-        提问」渠道已在总控关闭，此接口当前不会被调用。
+        提问」已在总控关闭，公开行业榜单当前不会调用此接口。
       </p>
 
-      <p
-        v-if="!selected.answerId"
-        role="status"
-        class="rounded-xl border bg-card px-4 py-6 text-center text-sm text-muted-foreground sm:px-5"
-      >
-        {{ selected.name }}暂无 API 接入，无需配置连接；只能通过 App 渠道采集。
-      </p>
-      <p
-        v-else-if="selected.source?.error"
-        role="alert"
-        class="rounded-xl border bg-card p-4 text-sm"
-      >
-        配置读取失败：{{ selected.source.error }}
+      <p v-if="selected.source?.error" role="alert" class="rounded-xl border bg-card p-4 text-sm">
+        官方接口配置读取失败：{{ selected.source.error }}
         <Button variant="link" size="sm" @click="selected.source.reload()">重试</Button>
       </p>
       <p
-        v-else-if="!selected.settings || !draft"
+        v-else-if="selected.answerId && !draft"
         role="status"
         class="flex items-center gap-2 rounded-xl border bg-card p-4 text-sm text-muted-foreground"
       >
-        <Loader2 class="size-4 animate-spin" />正在读取配置…
+        <Loader2 class="size-4 animate-spin" />正在读取官方接口配置…
       </p>
-      <template v-else>
+      <template v-else-if="selected.answerId && selected.settings && draft">
         <ConnectionForm
           :key="selected.answerId"
+          title="官方接口（仅公开行业榜单使用）"
+          :description="
+            selected.settings.updatedAt
+              ? `更新于 ${formatDate(selected.settings.updatedAt)}`
+              : '尚无更新'
+          "
           v-model:dirty="dirty"
           :id="selected.answerId"
           :draft="draft"
@@ -204,7 +243,7 @@ async function test() {
           :busy="busy(selected.answerId) || selected.source!.loading"
           :feedback="feedback(selected.answerId)"
           :save="(form) => page.saveAnswer(selected!.answerId!, form)"
-          enabled-hint="关闭后不再调用此接口；模型是否对客户可见由上方「全局启用」控制。"
+          enabled-hint="关闭后公开行业榜单不再调用此接口；不影响品牌监控。"
         />
         <section
           aria-labelledby="domestic-test-heading"
@@ -237,6 +276,33 @@ async function test() {
           />
         </section>
       </template>
+
+      <RouteDialog
+        v-if="editing && selected.route"
+        :route="selected.route"
+        :name="selected.name"
+        :busy="busy('routes')"
+        :feedback="feedback('routes')"
+        :save="(form) => page.saveRoute(selected!.engine, form)"
+        @close="editing = false"
+      />
+      <SwitchHoursDialog
+        v-if="adjusting && routes.data?.settings"
+        :settings="routes.data.settings"
+        :routes="routeList ?? []"
+        :metrics="routeMetrics.data"
+        :busy="busy('routes')"
+        :feedback="feedback('routes')"
+        :save="page.saveSwitchHours"
+        @close="adjusting = false"
+      />
+      <CitationChecksSheet
+        v-if="checks"
+        :platform-key="selected.engine"
+        :name="selected.name"
+        :channel="checks.channel"
+        @close="checks = null"
+      />
     </div>
   </div>
 </template>

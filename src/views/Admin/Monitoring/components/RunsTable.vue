@@ -4,8 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { tagClass } from '@/components/common/tag'
 import type { AdminMonitoringRunItem } from '@/api/adminMonitoring'
+import ChannelBadge from '@/views/Admin/components/ChannelBadge.vue'
 import {
-  channelLabel,
   count,
   formatDuration,
   formatRate,
@@ -40,7 +40,7 @@ const shortId = (id: string) => (id.length > 8 ? `${id.slice(0, 8)}…` : id)
       <thead class="bg-muted/40 text-xs font-medium text-muted-foreground">
         <tr>
           <th scope="col" class="px-4 py-3 text-left font-medium">租户 / 品牌</th>
-          <th scope="col" class="px-3 py-3 text-left font-medium">Provider</th>
+          <th scope="col" class="px-3 py-3 text-left font-medium">渠道 / Provider</th>
           <th scope="col" class="px-3 py-3 text-left font-medium">状态</th>
           <th scope="col" class="px-3 py-3 text-right font-medium">
             检测（总 / 成功 / 失败 / 未采集 / 未结束）
@@ -103,11 +103,21 @@ const shortId = (id: string) => (id.length > 8 ? `${id.slice(0, 8)}…` : id)
           </td>
           <td class="px-3 py-2.5">
             <div class="flex flex-wrap items-center gap-1">
-              <span :class="tagClass()">{{ channelLabel(row.channel) }}</span>
+              <ChannelBadge v-for="channel in row.channels" :key="channel" :channel="channel" />
+              <span
+                v-if="count(row.backupTasks) > 0"
+                :class="tagClass()"
+                title="主渠道没有采到，由备用渠道补采的任务数"
+                >备用补采 {{ count(row.backupTasks) }}</span
+              >
               <span v-for="provider in row.providers" :key="provider" class="text-xs">
                 {{ providerLabel(provider) }}
               </span>
-              <span v-if="!row.providers.length" class="text-xs text-muted-foreground">—</span>
+              <span
+                v-if="!row.providers.length && !row.channels.length"
+                class="text-xs text-muted-foreground"
+                >—</span
+              >
             </div>
             <div class="mt-0.5 text-xs text-muted-foreground">
               {{ row.fromSchedule ? '计划时隙创建' : '手动或其他入口' }}

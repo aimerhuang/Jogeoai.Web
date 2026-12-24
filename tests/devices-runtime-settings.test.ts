@@ -13,6 +13,7 @@ import { useUserStore } from '@/stores/user'
 import { formatDate } from '@/utils/format'
 import { ApiError } from '@/utils/request'
 import {
+  bindingKinds,
   deviceReportStale,
   intervalRangeText,
   parseIntervalSeconds,
@@ -379,7 +380,13 @@ describe('页面渲染', () => {
     lastSuccessAt: null,
     cooldownUntil: null,
   })
-  const renderGroup = (node: Terminal, current: RuntimeSettings | null, devices: Device[] = []) => {
+  const appKinds = bindingKinds([{ nodeId: 'node-1', deviceId: 'emulator-5554', channel: 'app' }])
+  const renderGroup = (
+    node: Terminal,
+    current: RuntimeSettings | null,
+    devices: Device[] = [],
+    kinds = appKinds,
+  ) => {
     const app = createSSRApp({
       render: () =>
         h(TerminalGroup, {
@@ -387,6 +394,7 @@ describe('页面渲染', () => {
           now: Date.parse('2026-12-09T03:00:30Z'),
           receivedAt: '2026-12-09T03:00:30Z',
           settings: current,
+          kinds,
         }),
     })
     return renderToString(app.use(createPinia()))
@@ -421,6 +429,25 @@ describe('页面渲染', () => {
     )
   })
 
+  it('网页节点用「浏览器」「账号」的说法，不提示旧版采集端；类型未知时用中性说法', async () => {
+    const node = terminal({ reportedHeartbeatSeconds: null, deviceDetailSupported: false })
+    const rows = [
+      { ...device('2026-12-09T03:00:00Z'), deviceId: 'qwen-01', androidVersion: 'macOS' },
+    ]
+    const web = await renderGroup(
+      node,
+      settings(),
+      rows,
+      bindingKinds([{ nodeId: 'node-1', deviceId: 'qwen-01', channel: 'web' }]),
+    )
+    expect(web).toContain('浏览器数 / 上限')
+    expect(web).toContain('macOS')
+    expect(web).not.toMatch(/模拟器|Android|旧版采集端|采集端版本较旧/)
+    const unknown = await renderGroup(node, settings(), rows, bindingKinds([]))
+    expect(unknown).toContain('设备数 / 上限')
+    expect(unknown).not.toMatch(/模拟器|浏览器/)
+  })
+
   it('「采集参数」入口只对系统管理员显示', async () => {
     vi.stubGlobal('window', { location: { origin: 'http://localhost:3000' } })
     const render = (isSystemAdmin: boolean) => {
@@ -431,8 +458,8 @@ describe('页面渲染', () => {
     const admin = await render(true)
     expect(admin).toContain('采集参数')
     expect(admin).toContain('生成授权码')
-    // 安卓网页采集已下线：页面只剩「终端与模拟器」「授权码记录」两个页签。
-    expect(admin).toContain('终端与模拟器')
+    // 安卓网页采集已下线：页面只剩「终端与设备」「授权码记录」两个页签。
+    expect(admin).toContain('终端与设备')
     expect(admin).toContain('授权码记录')
     expect(admin).not.toContain('网页采集')
     const member = await render(false)
@@ -459,10 +486,10 @@ describe('预览夹具（devices-fixture.mjs）', () => {
   }
   const nodes = (call: Awaited<ReturnType<typeof fixture>>) =>
     Object.fromEntries(
-      call<Terminal[]>('GET', '/admin/collector-app/nodes').body.map((node) => [
-        node.nodeId,
-        node.reportedHeartbeatSeconds,
-      ]),
+      // 只看 App 终端：网页节点与待激活终端不参与间隔演示。
+      call<Terminal[]>('GET', '/admin/collector-app/nodes')
+        .body.filter((node) => node.nodeId.startsWith('node-sh-'))
+        .map((node) => [node.nodeId, node.reportedHeartbeatSeconds]),
     )
 
   it('管理员读取到心跳间隔、范围与默认值；非管理员读取和保存都是 403', async () => {

@@ -35,7 +35,7 @@ function selectCard(key: SummaryKey) {
 }
 
 const matrix = computed(() => main.data.value?.matrix ?? null)
-// 整列没有回答的平台不显示（例如网页采集下线后仍启用的目标）。
+// 整列没有回答的平台不显示（例如刚启用、还没采到回答的平台）。
 const grid = computed(() => (matrix.value ? withoutEmptyColumns(matrix.value) : null))
 const cards = computed(() => (matrix.value ? summaryCards(matrix.value.summary) : []))
 const noCompetitors = computed(

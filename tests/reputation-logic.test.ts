@@ -12,7 +12,6 @@ import {
   reputationScopeDetail,
 } from '../src/views/ModelAnswer/logic'
 import {
-  analyticsCaptureMode,
   buildReputationParams,
   classifyFailure,
   comparisonLine,
@@ -24,8 +23,9 @@ import {
   filtersToQuery,
   healthPrecise,
   healthText,
-  parsePlatformKey,
+  legacyPlatformEngine,
   percentText,
+  platformLabel,
   platformLabels,
   platformOptions,
   rangeValueText,
@@ -40,6 +40,7 @@ import {
   toAnswerQuery,
   trendPoints,
   type ReputationComparison,
+  type ReputationPlatform,
   type ReputationQuestion,
   type ReputationScore,
   type ReputationTerm,
@@ -171,7 +172,7 @@ describe('当地整天窗口', () => {
     const dates = { from: '2026-10-24', to: '2026-10-30' }
     expect(reputationWindow(dates, TZ)).toEqual(buildWindows(dates, TZ).current)
   })
-  it('请求参数：固定全渠道口径，模型多选只下发 engine（不带 provider / captureMode），问题多选', () => {
+  it('请求参数：模型多选只下发 engine（不带任何渠道参数），问题多选', () => {
     const window = reputationWindow({ from: '2026-10-30', to: '2026-10-30' }, TZ)
     const params = buildReputationParams(
       { view: 'day', promptIds: ['p1'], engines: ['doubao', 'qwen'] },
@@ -182,7 +183,6 @@ describe('当地整天窗口', () => {
       to: window.to,
       timeZone: TZ,
       view: 'day',
-      collectionScope: 'all',
       promptId: ['p1'],
       engine: ['doubao', 'qwen'],
     })
@@ -193,124 +193,47 @@ describe('当地整天窗口', () => {
       to: window.to,
       timeZone: TZ,
       view: 'range',
-      collectionScope: 'all',
     })
   })
 })
 
 describe('平台', () => {
-  const target = (provider: string, engine: string, captureMode: string, enabled = true) => ({
-    provider,
-    engine,
-    captureMode,
-    displayName: engine,
+  const site = (platformKey: string, enabled = true) => ({
+    platformKey,
+    displayName: platformKey,
+    group: 'domestic' as const,
     enabled,
   })
-  it('目标的 consumer_web 换算为分析口径 scraped，停用目标不列，响应平台补充', () => {
-    expect(analyticsCaptureMode('consumer_web')).toBe('scraped')
-    expect(analyticsCaptureMode('api')).toBe('api')
+  it('已启用平台 ∪ 响应中的平台，按 platformKey 合并，每个平台一项；停用平台只在响应中出现时补上', () => {
     const options = platformOptions(
+      [site('deepseek'), site('copilot', false), site('doubao'), site('kimi', false)],
       [
-        target('cloro', 'chatgpt', 'scraped'),
-        target('cloro', 'copilot', 'scraped', false),
-        target('doubao_api', 'doubao', 'api'),
-        target('domestic_collector', 'deepseek', 'consumer_web'),
-        target('domestic_collector', 'deepseek', 'consumer_web'),
-      ],
-      [
-        {
-          platformKey: 'domestic_collector|doubao|scraped',
-          provider: 'domestic_collector',
-          engine: 'doubao',
-          captureMode: 'scraped',
-          displayName: 'doubao',
-        },
-        {
-          platformKey: 'doubao_api|doubao|api',
-          provider: 'doubao_api',
-          engine: 'doubao',
-          captureMode: 'api',
-          displayName: 'doubao',
-        },
+        { platformKey: 'doubao', displayName: '豆包' },
+        { platformKey: 'chatgpt', displayName: 'chatgpt' },
+        { platformKey: 'kimi', displayName: 'kimi' },
       ],
     )
-    expect(options.map((item) => item.key)).toEqual([
-      'cloro|chatgpt|scraped',
-      'doubao_api|doubao|api',
-      'domestic_collector|deepseek|scraped',
-      'domestic_collector|doubao|scraped',
+    expect(options.map((item) => [item.platformKey, item.group])).toEqual([
+      ['deepseek', 'domestic'],
+      ['doubao', 'domestic'],
+      ['chatgpt', 'international'],
+      ['kimi', 'domestic'],
     ])
   })
-  it('同一模型多平台时按采集方式追加「· 官方接口」/「· App」/「· 其他」，仍重名再附序号；不显示接入方代码；单平台不加后缀', () => {
+  it('显示名只有模型名，没有采集方式后缀或序号；不在集合里的平台按模型代码取名', () => {
     const labels = platformLabels([
-      {
-        key: 'doubao_api|doubao|api',
-        provider: 'doubao_api',
-        engine: 'doubao',
-        captureMode: 'api',
-        displayName: '豆包',
-      },
-      {
-        key: 'app_collector|doubao|app',
-        provider: 'app_collector',
-        engine: 'doubao',
-        captureMode: 'app',
-        displayName: 'doubao',
-      },
-      {
-        key: 'domestic_collector|doubao|scraped',
-        provider: 'domestic_collector',
-        engine: 'doubao',
-        captureMode: 'scraped',
-        displayName: 'doubao',
-      },
-      {
-        key: 'cloro|chatgpt|scraped',
-        provider: 'cloro',
-        engine: 'chatgpt',
-        captureMode: 'scraped',
-        displayName: 'chatgpt',
-      },
-      {
-        key: 'deepseek_api|deepseek|api',
-        provider: 'deepseek_api',
-        engine: 'deepseek',
-        captureMode: 'api',
-        displayName: 'deepseek',
-      },
-      {
-        key: 'packy_x|deepseek|api',
-        provider: 'packy_x',
-        engine: 'deepseek',
-        captureMode: 'api',
-        displayName: 'deepseek',
-      },
+      { platformKey: 'doubao', displayName: 'doubao' },
+      { platformKey: 'chatgpt', displayName: 'chatgpt' },
     ])
-    expect(labels.get('doubao_api|doubao|api')).toBe('豆包 · 官方接口')
-    expect(labels.get('app_collector|doubao|app')).toBe('豆包 · App')
-    expect(labels.get('domestic_collector|doubao|scraped')).toBe('豆包 · 其他')
-    expect(labels.get('cloro|chatgpt|scraped')).toBe('ChatGPT')
-    expect(labels.get('deepseek_api|deepseek|api')).toBe('DeepSeek · 官方接口 1')
-    expect(labels.get('packy_x|deepseek|api')).toBe('DeepSeek · 官方接口 2')
-    for (const label of labels.values())
-      expect(label).not.toMatch(/doubao_api|app_collector|domestic_collector|cloro|deepseek_api|packy_x|API|网页/)
-    // 只按 App 采集方式（无 captureMode）也识别为 App。
-    expect(
-      platformLabels([
-        { key: 'a', provider: 'app_collector', engine: 'kimi', captureMode: '', displayName: 'kimi' },
-        { key: 'b', provider: 'kimi_api', engine: 'kimi', captureMode: 'api', displayName: 'kimi' },
-      ]),
-    ).toEqual(new Map([['a', 'Kimi · App'], ['b', 'Kimi · 官方接口']]))
+    expect(labels).toEqual(new Map([['doubao', '豆包'], ['chatgpt', 'ChatGPT']]))
+    expect(platformLabel(labels, 'doubao')).toBe('豆包')
+    expect(platformLabel(labels, 'kimi')).toBe('Kimi')
   })
-  it('平台键解析', () => {
-    expect(parsePlatformKey('cloro|chatgpt|scraped')).toEqual({
-      key: 'cloro|chatgpt|scraped',
-      provider: 'cloro',
-      engine: 'chatgpt',
-      captureMode: 'scraped',
-    })
-    expect(parsePlatformKey('cloro|chatgpt')).toBeNull()
-    expect(parsePlatformKey(undefined)).toBeNull()
+  it('旧平台键取其中的模型，格式不对返回空串', () => {
+    expect(legacyPlatformEngine('cloro|chatgpt|scraped')).toBe('chatgpt')
+    expect(legacyPlatformEngine('app_collector| doubao |app')).toBe('doubao')
+    for (const value of ['cloro|chatgpt', 'a||b', 'doubao', undefined, ['a|b|c']])
+      expect(legacyPlatformEngine(value)).toBe('')
   })
 })
 
@@ -499,7 +422,6 @@ describe('下钻到大模型回答记录', () => {
     expect(query).toEqual({
       from: '2026-10-24',
       to: '2026-10-30',
-      collectionScope: 'all',
       sentiment: 'negative',
       origin: '品牌口碑 · 负面回答',
       snapshotToken: 'rep-snap-1',
@@ -510,14 +432,14 @@ describe('下钻到大模型回答记录', () => {
   })
   it('按平台 / 问题 / 日期收窄会生成子快照（带父快照，不带令牌）；令牌过期两者都不带', () => {
     const platform = toAnswerQuery(
-      { origin: '豆包 · 官方接口', platform: 'doubao_api|doubao|api' },
+      { origin: '豆包', platform: 'doubao' },
       context,
     )
-    expect(platform).toMatchObject({
-      collectionScope: 'all',
+    expect(platform).toEqual({
+      from: '2026-10-24',
+      to: '2026-10-30',
       engine: 'doubao',
-      provider: 'doubao_api',
-      captureMode: 'api',
+      origin: '品牌口碑 · 豆包',
       parentSnapshotToken: 'rep-snap-1',
     })
     expect(platform.snapshotToken).toBeUndefined()
@@ -532,41 +454,26 @@ describe('下钻到大模型回答记录', () => {
       toAnswerQuery({ origin: 't', date: '2026-10-28' }, context).snapshotToken,
     ).toBeUndefined()
     const expired = toAnswerQuery(
-      { origin: 'x', platform: 'doubao_api|doubao|api', sentiment: 'neutral' },
+      { origin: 'x', platform: 'doubao', sentiment: 'neutral' },
       { ...context, now: new Date('2026-10-30T03:00:00Z') },
     )
     expect(expired.snapshotToken).toBeUndefined()
     expect(expired.parentSnapshotToken).toBeUndefined()
   })
-  it('卡片下钻保留平台的 provider / captureMode，回答记录列表据此收窄，「来自」说明按采集方式描述', () => {
+  it('卡片下钻到回答记录只按模型收窄：下钻地址、筛选、规范 query 与请求都没有渠道参数', () => {
     const query = toAnswerQuery(
-      { origin: '豆包 · App', platform: 'app_collector|doubao|app', sentiment: 'negative' },
+      { origin: '豆包', platform: 'doubao', sentiment: 'negative' },
       { ...context, engines: ['doubao', 'qwen'] },
     )
-    expect(query).toMatchObject({
-      engine: 'doubao',
-      provider: 'app_collector',
-      captureMode: 'app',
-      parentSnapshotToken: 'rep-snap-1',
-    })
+    expect(query).toMatchObject({ engine: 'doubao', parentSnapshotToken: 'rep-snap-1' })
     const { filters } = answerFiltersFromQuery(query as Record<string, unknown>)
-    expect(filters).toMatchObject({
-      engines: ['doubao'],
-      provider: 'app_collector',
-      captureMode: 'app',
-      collectionScope: 'all',
-      parentSnapshotToken: 'rep-snap-1',
-    })
-    expect(answerFiltersToQuery(filters)).toMatchObject({ provider: 'app_collector', captureMode: 'app' })
+    expect(filters).toMatchObject({ engines: ['doubao'], parentSnapshotToken: 'rep-snap-1' })
     const records = buildRecordsParams(filters, buildWindows(filters.range, TZ).current)
-    expect(records).toMatchObject({
-      collectionScope: 'all',
-      engine: ['doubao'],
-      provider: ['app_collector'],
-      captureMode: ['app'],
-    })
-    expect(reputationScopeDetail(filters)).toContain('平台：豆包（App）')
-    expect(reputationScopeDetail(filters)).not.toContain('app_collector')
+    expect(records).toMatchObject({ engine: ['doubao'], sentiment: 'negative' })
+    for (const target of [query, filters, answerFiltersToQuery(filters), records])
+      for (const key of ['provider', 'captureMode', 'collectionScope'])
+        expect(target).not.toHaveProperty(key)
+    expect(reputationScopeDetail(filters)).toBe('情感：负面')
   })
   it('页面已按同一模型 / 问题 / 当日筛选时，同范围的非平台下钻复用令牌并带上页面模型', () => {
     const narrowed = {
@@ -592,7 +499,7 @@ describe('下钻到大模型回答记录', () => {
     expect(query).not.toHaveProperty('captureMode')
     // 同一格子下钻到卡片平台仍生成子快照。
     const cell = toAnswerQuery(
-      { origin: '热力图', promptId: 'p1', date: '2026-10-30', platform: 'doubao_api|doubao|api' },
+      { origin: '热力图', promptId: 'p1', date: '2026-10-30', platform: 'doubao' },
       narrowed,
     )
     expect(cell.snapshotToken).toBeUndefined()
@@ -609,9 +516,6 @@ describe('下钻到大模型回答记录', () => {
     const { filters } = answerFiltersFromQuery(query as Record<string, unknown>)
     expect(filters).toMatchObject({
       engines: ['doubao'],
-      provider: '',
-      captureMode: '',
-      collectionScope: 'all',
       promptIds: ['p2', 'p1'],
       term: '好用',
       sentiment: '',
@@ -630,10 +534,7 @@ describe('下钻到大模型回答记录', () => {
       'from',
       'to',
       'timeZone',
-      'collectionScope',
-      'provider',
       'engine',
-      'captureMode',
       'promptId',
     ] as const)
       expect(records[key]).toEqual(reputation[key])
@@ -695,7 +596,7 @@ describe('下钻到大模型回答记录', () => {
   })
 })
 
-describe('情感因子计数与回答列表夹具同口径', () => {
+describe('口碑计数与回答列表夹具同口径', () => {
   // 夹具在模块加载时按「当地 10:00 回推 daysAgo 天」生成采集时间，窗口是滚动的 30×24 小时：
   // 真实时钟在当地 10:00 前后，第 30 天的记录会进出窗口，改变「续航一般」的主导极性。
   // 固定时钟（先于夹具的动态导入）到当地 14:00，使每条记录与窗口边界的关系确定；只替换 Date，不影响定时器。
@@ -711,6 +612,9 @@ describe('情感因子计数与回答列表夹具同口径', () => {
     body: {
       meta: { snapshotToken: string }
       termGroups: Record<'positive' | 'neutral' | 'negative', ReputationTerm[]>
+      platforms: ReputationPlatform[]
+      platformsWithoutData: { platformKey: string }[]
+      heatmap: { columns: string[] }
       totalCount: number
       error?: { code: string }
     }
@@ -774,6 +678,44 @@ describe('情感因子计数与回答列表夹具同口径', () => {
     )
   })
 
+  it('同一平台有多种历史来源时只有一张卡片、一列，各情感条数等于按该模型下钻的 totalCount', async () => {
+    const { answerRecordList } = await import('./answer-records-fixture.mjs')
+    const sources = (answerRecordList() as { engine: string; provider: string }[])
+      .filter((record) => record.engine === 'doubao')
+      .map((record) => record.provider)
+    expect(new Set(sources).size).toBeGreaterThan(1)
+
+    const { summary, records } = await fixtures()
+    const { platforms, platformsWithoutData, heatmap } = summary.body
+    const keys = [...platforms, ...platformsWithoutData].map((item) => item.platformKey)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(keys).toContain('doubao')
+    expect(heatmap.columns).toEqual(platforms.map((item) => item.platformKey))
+    // Kimi 只有两条已判定回答，保留「样本不足」的走查场景。
+    expect(platforms.find((item) => item.platformKey === 'kimi')?.score.lowSample).toBe(true)
+    for (const { platformKey, score: value } of platforms) {
+      for (const sentiment of ['positive', 'neutral', 'negative'] as const) {
+        const query = toAnswerQuery(
+          { origin: platformKey, platform: platformKey, sentiment },
+          {
+            dates: { from: '2026-11-03', to: '2026-12-03' },
+            promptIds: [],
+            engines: [],
+            snapshotToken: summary.body.meta.snapshotToken,
+          },
+        )
+        const page = records({
+          snapshotToken: '',
+          parentSnapshotToken: String(query.parentSnapshotToken),
+          engine: String(query.engine),
+          sentiment,
+        })
+        expect(page.status).toBe(200)
+        expect(page.body.totalCount, `${platformKey}/${sentiment}`).toBe(Number(value[sentiment]))
+      }
+    }
+  })
+
   it('termPolarity 单独传或取值非法返回 400 INVALID_FILTER', async () => {
     const { records } = await fixtures()
     const extras: Record<string, string>[] = [
@@ -807,7 +749,7 @@ describe('错误与情感判定展示', () => {
 })
 
 describe('洞察口碑卡与独立口碑页', () => {
-  it('保留精确窗口、多个模型与标签，旧渠道参数被忽略（固定全渠道），午夜边界下钻始终在父快照内', () => {
+  it('保留精确窗口、多个模型与标签，旧渠道参数被忽略，午夜边界下钻始终在父快照内', () => {
     const from = '2026-11-03T12:30:00.000Z'
     const to = '2026-11-10T12:30:00.000Z'
     const filters = filtersFromQuery({
@@ -820,7 +762,7 @@ describe('洞察口碑卡与独立口碑页', () => {
     const days = { from: '2026-11-03', to: '2026-11-10' }
     const window = reputationWindow(days, 'UTC')
     expect(buildReputationParams(filters, window)).toMatchObject({
-      from, to, collectionScope: 'all', engine: ['gemini', 'chatgpt'], tag: ['出海,零售'],
+      from, to, engine: ['gemini', 'chatgpt'], tag: ['出海,零售'],
     })
     const drill = toAnswerQuery({ date: '2026-11-03', origin: '趋势' }, {
       dates: days, timeZone: 'UTC', insight: filters.insight,
@@ -830,7 +772,7 @@ describe('洞察口碑卡与独立口碑页', () => {
     expect(drill.parentSnapshotToken).toBe('current')
     expect(buildRecordsParams(answer, window)).toMatchObject({
       from, to: '2026-11-04T00:00:00.000Z', engine: ['gemini', 'chatgpt'],
-      tag: ['出海,零售'], collectionScope: 'all',
+      tag: ['出海,零售'],
     })
   })
 })

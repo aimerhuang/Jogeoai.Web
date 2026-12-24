@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Device, Terminal } from '@/api/collectorDevices'
 import {
   activationCommand,
+  bindingKinds,
   defaultApiOrigin,
   deviceCategories,
   deviceDuration,
@@ -16,8 +17,10 @@ import {
   localDeadline,
   remaining,
   skewText,
+  stopReasonText,
   summarize,
   terminalStateTag,
+  terminalTerms,
   validateEnrollmentForm,
 } from '@/views/Admin/Devices/logic'
 
@@ -27,6 +30,41 @@ describe('绑定渠道', () => {
     expect(isWebBinding({ channel: ' WEB ' })).toBe(true)
     expect(isWebBinding({ channel: 'app' })).toBe(false)
     expect(isWebBinding({})).toBe(false)
+  })
+  it('按绑定推断终端与设备类型：只要有 App 绑定就算 App，没有绑定时未知', () => {
+    const kinds = bindingKinds([
+      { nodeId: 'mix', deviceId: 'qwen-01', channel: 'web' },
+      { nodeId: 'mix', deviceId: 'Emulator-1', channel: 'app' },
+      { nodeId: 'web', deviceId: 'kimi-01', channel: 'web' },
+    ])
+    expect(kinds.node('web')).toBe('web')
+    expect(kinds.node('mix')).toBe('app')
+    expect(kinds.node('new')).toBeNull()
+    expect(kinds.device('mix', 'qwen-01')).toBe('web')
+    expect(kinds.device('mix', 'emulator-1')).toBe('app')
+    expect(kinds.device('web', 'emulator-1')).toBeNull()
+  })
+  it('停止原因与称呼按渠道区分，网页绑定不出现「模拟器」', () => {
+    const reasons = [
+      'login_required',
+      'challenge_required',
+      'device_offline',
+      'contract_changed',
+      'contract_unverified',
+      'version_mismatch',
+      'emulator_rejected',
+      'disabled_by_operator',
+    ] as const
+    for (const stopReason of reasons) {
+      expect(stopReasonText({ channel: 'web', stopReason })).toMatch(/^[^A-Za-z_]+$/)
+      expect(stopReasonText({ channel: 'web', stopReason })).not.toContain('模拟器')
+    }
+    expect(stopReasonText({ channel: 'web', stopReason: 'device_offline' })).toBe('浏览器掉线')
+    expect(stopReasonText({ channel: 'app', stopReason: 'device_offline' })).toBe('模拟器掉线')
+    expect(stopReasonText({ channel: 'app', stopReason: null })).toBe('')
+    expect(terminalTerms('web').quota).toBe('账号数')
+    expect(terminalTerms('app').quota).toBe('模拟器台数')
+    expect(terminalTerms(null).device).toBe('设备')
   })
 })
 
@@ -132,7 +170,7 @@ describe('设备管理', () => {
     })
     expect(deviceStatus(online, null, now + 1200_000).note).toBe('')
     for (const [code, expected] of [
-      ['qwen', '通义千问'],
+      ['qwen', '千问'],
       ['future_platform', 'future_platform'],
     ])
       expect(
@@ -148,7 +186,7 @@ describe('设备管理', () => {
         terminal('x', { deviceDetailSupported: false }),
         now,
       ).label,
-    ).toBe('采集中 · 通义千问')
+    ).toBe('采集中 · 千问')
     expect(deviceStatus(device('x', '1', 'online'), terminal('x'), now).label).toBe('在线')
     expect(deviceStatus(device('x', '1', 'offline'), null, now).label).toBe('掉线（原因未上报）')
   })
@@ -276,6 +314,14 @@ describe('设备管理', () => {
     expect(activationCommand('http://[::1]:5260', code)).toBe(
       `pnpm --silent collector:app:activate --api 'http://[::1]:5260' ${code}`,
     )
+    // 网页节点的采集端从环境变量读地址与授权码。
+    expect(activationCommand('https://api.example.com', code, 'web')).toBe(
+      `JOGEOAI_API_URL=https://api.example.com WEB_NODE_ACTIVATION_CODE=${code} pnpm --silent collector:web:activate`,
+    )
+    expect(activationCommand('http://[::1]:5260', code, 'web')).toContain(
+      "JOGEOAI_API_URL='http://[::1]:5260' ",
+    )
+    expect(activationCommand('https://foo;id', code, 'web')).toBeNull()
     for (const origin of [
       'https://foo`id`',
       'https://foo&id',
@@ -317,6 +363,10 @@ describe('设备管理', () => {
       note: expect.any(String),
     })
     expect(validateEnrollmentForm({ ...valid, name: '  ', maxDevices: 0 }).name).toBeTruthy()
+    expect(validateEnrollmentForm({ ...valid, maxDevices: 0 }).maxDevices).toContain('模拟器台数')
+    expect(validateEnrollmentForm({ ...valid, maxDevices: 0 }, 'web').maxDevices).toContain(
+      '账号数',
+    )
     for (const ttlMinutes of [10, 30, 120, 1440])
       expect(validateEnrollmentForm({ ...valid, maxDevices: 64, ttlMinutes })).toEqual({})
   })

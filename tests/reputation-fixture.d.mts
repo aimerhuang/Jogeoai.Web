@@ -9,5 +9,5 @@ export function handleReputation<T = unknown>(
   method: string,
   path: string,
   url: URL,
-  context: { records: readonly unknown[] },
+  context: { records: readonly unknown[]; configured?: readonly string[] },
 ): FixtureResponse<T> | null

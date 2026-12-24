@@ -91,13 +91,11 @@ function setup(api: Partial<typeof citationDomainsApi>, context = ref('u:t:s'), 
 }
 
 describe('useCitationSources', () => {
-  it('切换模型时取得新快照；汇总固定全渠道，下钻只回传快照里的 all 口径', async () => {
+  it('切换模型时取得新快照；汇总与下钻都不带渠道参数，下钻只靠快照', async () => {
     const engines = ref<string[]>(['doubao'])
     const summaryApi = vi.fn(async (_site: string, params: { engine?: string[] }) => {
       const result = summary()
       const engine = params.engine?.[0] ?? ''
-      // 旧前端签发的快照可能带 web 等口径，下钻时不回传。
-      result.meta.filters = { ...result.meta.filters, collectionScope: engine === 'doubao' ? 'all' : 'web' }
       result.meta.snapshotToken = engine
       return result
     })
@@ -118,15 +116,12 @@ describe('useCitationSources', () => {
       engines.value = ['chatgpt']
       await flush()
       expect(summaryApi.mock.calls.map(([, p]) => p)).toEqual([
-        expect.objectContaining({ collectionScope: 'all', engine: ['doubao'] }),
-        expect.objectContaining({ collectionScope: 'all', engine: ['chatgpt'] }),
+        expect.objectContaining({ engine: ['doubao'] }),
+        expect.objectContaining({ engine: ['chatgpt'] }),
       ])
-      for (const [, p] of summaryApi.mock.calls) expect(p).not.toHaveProperty('device')
-      expect(domains.mock.calls.map(([, p]) => [p.snapshotToken, (p as { collectionScope?: string }).collectionScope])).toEqual([
-        ['doubao', 'all'],
-        ['chatgpt', undefined],
-      ])
-      for (const [, p] of domains.mock.calls) expect(p).not.toHaveProperty('device')
+      expect(domains.mock.calls.map(([, p]) => p.snapshotToken)).toEqual(['doubao', 'chatgpt'])
+      for (const [, p] of [...summaryApi.mock.calls, ...domains.mock.calls])
+        for (const key of ['collectionScope', 'device']) expect(p).not.toHaveProperty(key)
     } finally { scope.stop() }
   })
 

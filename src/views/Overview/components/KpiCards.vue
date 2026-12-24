@@ -14,6 +14,7 @@ import {
 } from 'lucide-vue-next'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { barWidth, useCountUp } from '@/composables/useCountUp'
+import type { ReputationSummary } from '@/api/reputation'
 import type { Schema } from '@/types'
 import { levelMeta, unavailableText } from '@/views/Reputation/logic'
 import {
@@ -40,7 +41,7 @@ import {
 const props = defineProps<{
   metrics: Schema<'BrandDashboardMetrics'>
   previousMetrics: Schema<'BrandDashboardMetrics'> | null
-  reputation: Schema<'ReputationSummaryView'> | null
+  reputation: ReputationSummary | null
   reputationLoading: boolean
   reputationError: string
   /** 下方趋势与竞品排行当前的指标；可联动的卡片点击后切换它。 */

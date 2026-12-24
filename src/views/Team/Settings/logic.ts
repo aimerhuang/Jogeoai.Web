@@ -1,5 +1,5 @@
 import type { SubscriptionPlan, TenantSubscription } from '@/api/subscription'
-import type { TeamBrandTarget, TeamSummary } from '@/api/team'
+import type { TeamPlatform, TeamSummary } from '@/api/team'
 import type { Schema } from '@/types'
 import { formatDay } from '@/utils/format'
 import { formatLimit, periodProgress, toCount } from '@/views/Subscription/logic'
@@ -73,29 +73,16 @@ export function brandCard(
   }
 }
 
-/** 按引擎代码去重（忽略 provider 与大小写），保留首次出现顺序。 */
-export function uniqueEngines(targets: readonly TeamBrandTarget[] | null | undefined) {
-  const seen = new Set<string>()
-  const result: TeamBrandTarget[] = []
-  for (const target of targets ?? []) {
-    const key = target.engine.trim().toLowerCase()
-    if (!key || seen.has(key)) continue
-    seen.add(key)
-    result.push(target)
-  }
-  return result
-}
-
 export interface MonitoringCardView extends CardView {
-  engines: TeamBrandTarget[]
+  engines: TeamPlatform[]
 }
 
-/** 大模型监控配置卡：团队去重引擎数 + 引擎图标 + 套餐日级监控频次。 */
+/** 大模型监控配置卡：团队已启用平台数（后端已按平台去重）+ 平台图标 + 套餐日级监控频次。 */
 export function monitoringCard(
   summary: TeamSummary | null | undefined,
   plan: SubscriptionPlan | null | undefined,
 ): MonitoringCardView {
-  const engines = uniqueEngines(summary?.enabledEngines)
+  const engines = summary?.enabledEngines ?? []
   const limit = toCount(plan?.dailyMonitoringLimit)
   return {
     value: summary ? `${engines.length} 个平台已启用` : '—',

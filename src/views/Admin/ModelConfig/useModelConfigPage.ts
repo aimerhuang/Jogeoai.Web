@@ -15,6 +15,12 @@ import {
   type ModelBackfillToday,
   type ModelVisibility,
 } from '@/api/modelVisibility'
+import {
+  platformRoutesApi,
+  type PlatformRoute,
+  type PlatformRouteMetricsView,
+  type PlatformRouteSettings,
+} from '@/api/platformRoutes'
 import { ApiError } from '@/utils/request'
 import { newBackfillKey } from '@/views/Admin/backfill/logic'
 import {
@@ -37,19 +43,46 @@ import {
   type ModelDraft,
   type ShownChannel,
 } from './logic'
+import {
+  buildRouteBody,
+  buildSettingsBody,
+  parseSwitchHours,
+  routeName,
+  SWITCH_HOURS_ERROR,
+  type RouteDraft,
+} from './routes'
 
 const notMigrated = 'MODEL_VISIBILITY_SCHEMA_NOT_MIGRATED'
 const articleNotMigrated = 'ARTICLE_MODEL_SCHEMA_NOT_MIGRATED'
 const channelsNotMigrated = 'COLLECTION_CHANNEL_SCHEMA_NOT_MIGRATED'
 // 未执行 091 时列表不返回 web 行，写入 web 503；读回服务端状态后该行消失。
 const webChannelNotMigrated = 'WEB_CHANNEL_SCHEMA_NOT_MIGRATED'
+const routesNotMigrated = 'PLATFORM_ROUTE_SCHEMA_NOT_MIGRATED'
 const backfillDisabled = new ApiError('', 400, 'MODEL_DISABLED')
 const isTimeout = (failure: unknown): failure is ApiError =>
   failure instanceof ApiError &&
   failure.status === 0 &&
   failure.message === '请求超时，请稍后重试。'
 type ActionId =
-  CollectionId | ResearchId | 'keys' | 'visibility' | 'backfill' | 'channels' | 'article-models'
+  | CollectionId
+  | ResearchId
+  | 'keys'
+  | 'visibility'
+  | 'backfill'
+  | 'channels'
+  | 'routes'
+  | 'article-models'
+/** 主备设置的读取结果；未执行 093 时 migrated 为 false。 */
+export interface RoutesData {
+  migrated: boolean
+  settings: PlatformRouteSettings | null
+  platforms: PlatformRoute[]
+}
+/**
+ * 主备设置的保存结果：conflict 表示已读回最新值，表单换成新值后由管理员确认；
+ * closed 表示设置已不存在或读不回来，弹窗应关闭；failed 保留表单与错误提示。
+ */
+export type RouteSaveOutcome = 'saved' | 'conflict' | 'closed' | 'failed'
 type Reader = { reload: () => Promise<boolean>; clear: () => void }
 /** 连通测试结果（只在本次会话内保留，后端不记录）；at 为测试完成时间。 */
 export interface TestResult {
@@ -179,6 +212,26 @@ export function useModelConfigPage() {
     }
   })
 
+  // 未迁移 093 同样不算读取失败：页面只提示迁移。指标单独读取，失败不影响查看与修改设置。
+  const routes = resource<RoutesData>(async (signal) => {
+    try {
+      return { migrated: true, ...(await platformRoutesApi.list(signal)) }
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.code === routesNotMigrated)
+        return { migrated: false, settings: null, platforms: [] }
+      throw failure
+    }
+  })
+  const routeMetrics = resource<PlatformRouteMetricsView>(async (signal) => {
+    try {
+      return await platformRoutesApi.metrics(signal)
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.code === routesNotMigrated)
+        return { windowDays: 7, platforms: [] }
+      throw failure
+    }
+  })
+
   const working = computed(() => operations.size > 0)
   async function refresh() {
     if (disposed || working.value) return
@@ -262,6 +315,7 @@ export function useModelConfigPage() {
         id !== 'visibility' &&
         id !== 'backfill' &&
         id !== 'channels' &&
+        id !== 'routes' &&
         id !== 'article-models'
       )
         delete testResults[id]
@@ -400,6 +454,80 @@ export function useModelConfigPage() {
         items: channels.data.items.map((item) => (item.channel === channel ? updated : item)),
       }
       toast.success(`已${enabled ? '开启' : '关闭'}${channelNames[channel]}`)
+      // 渠道是否可用随开关变化。
+      void routes.reload()
+    })
+  }
+  /** 写入主备设置或切换时刻；冲突、不存在、未迁移时先读回服务端设置，不自动重试。 */
+  async function writeRoutes(
+    send: (signal: AbortSignal) => Promise<unknown>,
+  ): Promise<RouteSaveOutcome> {
+    let outcome: RouteSaveOutcome = 'failed'
+    const done = await run('routes', async (signal) => {
+      try {
+        await send(signal)
+      } catch (failure) {
+        const code = failure instanceof ApiError ? failure.code : ''
+        const conflict = code === 'PLATFORM_ROUTE_CONFLICT'
+        if (conflict || code === 'PLATFORM_NOT_FOUND' || code === routesNotMigrated) {
+          const loaded = await routes.reload()
+          outcome = conflict && loaded && routes.data?.migrated ? 'conflict' : 'closed'
+          if (outcome === 'closed' && !signal.aborted)
+            toast.warning(
+              conflict
+                ? '已被其他管理员修改，最新设置读取失败，请重试。'
+                : modelConfigError(failure),
+            )
+        }
+        throw failure
+      }
+      if (!signal.aborted) void routeMetrics.reload()
+    })
+    return done ? 'saved' : outcome
+  }
+  /** 修改一个平台的主备渠道；没有任何达标门槛，下一轮起生效。 */
+  async function saveRoute(platformKey: string, draft: RouteDraft): Promise<RouteSaveOutcome> {
+    const current = routes.data?.platforms.find((item) => item.platformKey === platformKey)
+    if (!current || routes.loading) {
+      await invalid('routes', unavailable)
+      return 'failed'
+    }
+    return writeRoutes(async (signal) => {
+      const updated = await platformRoutesApi.update(
+        platformKey,
+        buildRouteBody(current, draft),
+        signal,
+      )
+      if (signal.aborted || !routes.data) return
+      routes.data = {
+        ...routes.data,
+        platforms: routes.data.platforms.map((item) =>
+          item.platformKey === platformKey ? updated : item,
+        ),
+      }
+      toast.success(`${routeName(updated)}的采集方式已保存，下一轮开始生效`)
+    })
+  }
+  /** 修改全部平台共用的切换时刻（1–12 的整数小时）。 */
+  async function saveSwitchHours(value: number | string): Promise<RouteSaveOutcome> {
+    const current = routes.data?.settings
+    if (!current || routes.loading) {
+      await invalid('routes', unavailable)
+      return 'failed'
+    }
+    const hours = parseSwitchHours(value)
+    if (hours === null) {
+      await invalid('routes', SWITCH_HOURS_ERROR)
+      return 'failed'
+    }
+    return writeRoutes(async (signal) => {
+      const settings = await platformRoutesApi.updateSettings(
+        buildSettingsBody(current, hours),
+        signal,
+      )
+      if (signal.aborted || !routes.data) return
+      routes.data = { ...routes.data, settings }
+      toast.success('切换时刻已保存，下一轮开始生效')
     })
   }
   /** 新增（id 为空）或整行修改文章写作模型；启停也走这里。Key 留空时保留原 Key。 */
@@ -573,6 +701,8 @@ export function useModelConfigPage() {
     answers,
     visibility,
     channels,
+    routes,
+    routeMetrics,
     articleModels,
     forbidden,
     working,
@@ -595,6 +725,8 @@ export function useModelConfigPage() {
     backfillToday,
     clearBackfill,
     setChannel,
+    saveRoute,
+    saveSwitchHours,
     saveArticleModel,
     moveArticleModel,
     deleteArticleModel,

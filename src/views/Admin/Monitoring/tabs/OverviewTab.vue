@@ -6,18 +6,20 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { MonitoringWindow } from '@/api/adminMonitoring'
-import ChannelGroupTable from '../components/ChannelGroupTable.vue'
 import FailureReasons from '../components/FailureReasons.vue'
+import PlatformGroupTable from '../components/PlatformGroupTable.vue'
 import {
   count,
-  foldByChannel,
+  EMPTY_RUN_FILTERS,
   formatAge,
   formatRate,
   formatTime,
-  mergeGroups,
+  mergePlatforms,
+  runFiltersToQuery,
   systemFromQuery,
   WINDOW_OPTIONS,
   windowFromQuery,
+  type RunFilters,
 } from '../logic'
 import { useOverview } from '../useOverview'
 
@@ -38,7 +40,7 @@ function setWindow(value: MonitoringWindow) {
   void router.replace({ query })
 }
 
-const rows = computed(() => foldByChannel(mergeGroups(live.value?.groups, summary.value?.groups)))
+const rows = computed(() => mergePlatforms(live.value?.platforms, summary.value?.platforms))
 /** 「最早排队」按实时数据的计算时间算，不另起时钟。 */
 const now = computed(() => {
   const time = live.value ? Date.parse(live.value.asOf) : NaN
@@ -72,10 +74,14 @@ const forbidden = computed(
   () => overview.stopped.value && (overview.failure.value as { status?: number })?.status === 403,
 )
 
-function openRuns(provider: string) {
+/** 跳到轮次页：不限进行中 / 已结束，带上点选的条件。 */
+function openRuns(filters: Partial<RunFilters>) {
   void router.push({
     name: 'AdminMonitoringRuns',
-    query: { state: 'all', provider, ...(includeSystem.value ? { system: '1' } : {}) },
+    query: {
+      ...runFiltersToQuery({ ...EMPTY_RUN_FILTERS, state: 'all', ...filters }),
+      ...(includeSystem.value ? { system: '1' } : {}),
+    },
   })
 }
 </script>
@@ -184,19 +190,24 @@ function openRuns(provider: string) {
           </div>
         </div>
       </div>
-      <ChannelGroupTable
+      <PlatformGroupTable
         :rows="rows"
         :now="now"
         :live-loaded="!!live"
         :window-loaded="!!summary"
-        @provider="openRuns"
+        :loading="overview.loadingWindow.value"
+        @runs="openRuns"
       />
     </section>
 
     <section aria-labelledby="reasons-heading" class="space-y-3">
       <h3 id="reasons-heading" class="text-base font-semibold">失败原因前 10</h3>
       <Skeleton v-if="!summary && overview.loadingWindow.value" class="h-24 w-full" />
-      <FailureReasons v-else-if="summary" :reasons="summary.failureReasons" @provider="openRuns" />
+      <FailureReasons
+        v-else-if="summary"
+        :reasons="summary.failureReasons"
+        @provider="(provider) => openRuns({ provider })"
+      />
       <p v-else class="text-sm text-muted-foreground">尚未加载。</p>
     </section>
   </div>

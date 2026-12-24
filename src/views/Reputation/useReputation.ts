@@ -1,9 +1,9 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { withoutLegacyScope } from '@/utils/collectionScope'
+import { withoutLegacyQuery } from '@/utils/legacyQuery'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { collectionApi } from '@/api/collection'
-import { reputationApi } from '@/api/reputation'
+import { reputationApi, type ReputationSummary } from '@/api/reputation'
 import { loadPromptOptions } from '@/composables/analyticsOptions'
 import { brandChangedSinceLastPage } from '@/composables/brandScope'
 import { usePageScope } from '@/composables/usePageScope'
@@ -20,7 +20,6 @@ import {
   type LocalDates,
   type ReputationFailure,
   type ReputationFilters,
-  type ReputationSummary,
 } from './logic'
 
 export interface ReputationResult {
@@ -43,10 +42,10 @@ export function useReputation() {
   const initial = filtersFromQuery(route.query)
   const switched = brandChangedSinceLastPage(scope.siteId)
   const filters = ref<ReputationFilters>(switched ? { ...initial, promptIds: [], insight: undefined } : initial)
-  // 旧链接里的渠道 / 设备参数与平台键（platform=provider|engine|mode，已换算为模型）：初始化时改写为规范 query。
+  // 旧链接里的渠道 / 设备参数与平台键（platform，已换算为模型）：初始化时改写为规范 query。
   if (
     (switched && (initial.promptIds.length || initial.insight)) ||
-    withoutLegacyScope(route.query, ['collectionScope', 'platform'])
+    withoutLegacyQuery(route.query, ['platform'])
   )
     void router.replace({ query: filtersToQuery(filters.value) })
 
@@ -125,7 +124,7 @@ export function useReputation() {
   const prompts = useResource(scope.contextKey, (signal) => loadPromptOptions(scope.siteId, signal))
   const targets = useResource(scope.contextKey, async (signal) => {
     const view = await collectionApi.targets(scope.siteId, signal)
-    return view.items
+    return view.platforms
   })
 
   function reload() {

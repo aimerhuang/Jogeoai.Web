@@ -1,10 +1,16 @@
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { parse } from '@vue/compiler-sfc'
 import { brandChangedSinceLastPage } from '@/composables/brandScope'
 import { routes } from '@/router/routes'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { filtersFromQuery as answerFiltersFromQuery } from '@/views/ModelAnswer/logic'
+import type { MonitoringRecordPage, PromptMatrix } from '@/api/platformContract'
+import {
+  buildRecordsParams,
+  filtersFromQuery as answerFiltersFromQuery,
+} from '@/views/ModelAnswer/logic'
+import { answerRecordList, answerRecords } from './answer-records-fixture.mjs'
+import { promptMatrix } from './prompt-matrix-fixture.mjs'
 import {
   buildInsightsParams,
   buildWindows,
@@ -21,7 +27,6 @@ import {
 import {
   answerLink,
   cellDisplay,
-  channelLabel,
   dayValue,
   formatRank,
   pageSlice,
@@ -60,17 +65,18 @@ describe('筛选 ↔ query', () => {
     expect(filtersFromQuery({ prompt: 'p1,p1,,p2' }).promptIds).toEqual(['p1', 'p2'])
     expect(filtersFromQuery({ range: 'bogus' }).range).toEqual({ preset: '30d' })
   })
-  it('旧深链的 collectionScope / device 被忽略：筛选与规范 query 不带它们，请求固定全渠道', () => {
+  it('旧深链的渠道 / 设备参数被忽略：筛选、规范 query 与请求都不带', () => {
     const filters = filtersFromQuery({
       collectionScope: 'web',
       device: 'android',
+      provider: 'doubao_api',
       engine: 'doubao',
     })
     expect(filters).toEqual({ ...EMPTY_FILTERS, engines: ['doubao'] })
     expect(filtersToQuery(filters)).toEqual({ engine: 'doubao' })
     const params = buildInsightsParams(customWindow('2026-09-08', '2026-10-10', 'UTC'), filters, [])
-    expect(params.collectionScope).toBe('all')
-    expect(params).not.toHaveProperty('device')
+    for (const key of ['collectionScope', 'device', 'provider'])
+      expect(params).not.toHaveProperty(key)
   })
   it('自定义区间写入 from/to，优先于 range', () => {
     const filters = { ...EMPTY_FILTERS, range: { from: '2026-09-08', to: '2026-10-10' } }
@@ -143,13 +149,7 @@ describe('请求参数', () => {
   it('提问与分组展开取并集去重，空数组不发送键，不按竞品过滤', () => {
     expect(mergePromptIds(['p1', 'p2'], ['p2', 'p3'])).toEqual(['p1', 'p2', 'p3'])
     const base = buildInsightsParams(window, EMPTY_FILTERS, [])
-    expect(Object.keys(base).sort()).toEqual([
-      'aggregationMode',
-      'collectionScope',
-      'from',
-      'timeZone',
-      'to',
-    ])
+    expect(Object.keys(base).sort()).toEqual(['aggregationMode', 'from', 'timeZone', 'to'])
     const query = buildInsightsParams(
       window,
       { ...EMPTY_FILTERS, engines: ['gemini'], tags: ['品牌词'] },
@@ -179,12 +179,10 @@ describe('请求参数', () => {
 // ---------- 矩阵 ----------
 
 const platform = (over: Partial<MatrixPlatform> = {}): MatrixPlatform => ({
-  key: 'app_collector|doubao|app',
-  provider: 'app_collector',
+  platformKey: 'doubao',
   engine: 'doubao',
-  captureMode: 'app',
+  displayName: '豆包',
   configured: true,
-  channel: 'app',
   ...over,
 })
 const day = (over: Partial<MatrixDay> = {}): MatrixDay => ({
@@ -197,7 +195,7 @@ const day = (over: Partial<MatrixDay> = {}): MatrixDay => ({
   ...over,
 })
 const cell = (over: Partial<MatrixCell> = {}): MatrixCell => ({
-  platformKey: 'app_collector|doubao|app',
+  platformKey: 'doubao',
   state: 'mentioned',
   exposure: 61.7,
   ranking: 2,
@@ -208,31 +206,88 @@ const cell = (over: Partial<MatrixCell> = {}): MatrixCell => ({
   ...over,
 })
 
-describe('矩阵列', () => {
-  it('列标题为模型名 + 渠道：App、接口、网页', () => {
-    expect(channelLabel(platform())).toBe('App')
-    expect(
-      channelLabel(platform({ channel: 'api', captureMode: 'api', provider: 'deepseek_api' })),
-    ).toBe('接口')
-    expect(
-      channelLabel(platform({ channel: 'api', captureMode: 'scraped', provider: 'cloro' })),
-    ).toBe('网页')
-    expect(platformLabel(platform())).toBe('豆包-App')
+describe('矩阵列：同一平台有多种历史来源', () => {
+  const timeZone = 'Asia/Shanghai'
+  let matrix: PromptMatrix
+  beforeAll(() => {
+    const now = Date.now()
+    matrix = promptMatrix(
+      new URLSearchParams({
+        from: new Date(now - 30 * 86_400_000).toISOString(),
+        to: new Date(now).toISOString(),
+        timeZone,
+      }),
+      {
+        records: answerRecordList(),
+        prompts: [],
+        groups: [],
+        platforms: ['doubao', 'kimi', 'ernie'],
+      },
+    )
+  })
+  it('每个平台只有一列，列里不带渠道字段', () => {
+    // 夹具里豆包的回答来自三种历史来源，否则本组用例不成立。
+    const sources = (answerRecordList() as { engine: string; provider: string }[])
+      .filter((record) => record.engine === 'doubao')
+      .map((record) => record.provider)
+    expect(new Set(sources).size).toBeGreaterThan(1)
+    const keys = matrix.platforms.map((item) => item.platformKey)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(keys.filter((key) => key === 'doubao')).toHaveLength(1)
+    for (const item of matrix.platforms)
+      expect(Object.keys(item).sort()).toEqual([
+        'configured',
+        'displayName',
+        'engine',
+        'platformKey',
+      ])
+    // 已启用但没有回答的平台整列隐藏。
+    expect(withoutEmptyColumns(matrix).platforms.map((item) => item.engine)).not.toContain('ernie')
+  })
+  it('格子某一天的回答数等于下钻列表的 totalCount，下钻只按平台、日期和问题收窄', () => {
+    const { platforms, rows } = withoutEmptyColumns(matrix)
+    let checked = 0
+    for (const row of rows)
+      row.cells.forEach((item, index) => {
+        // 首尾两天可能被滚动窗口截断，下钻按当地整天取数，只核对窗口内完整的日期。
+        for (const entry of item.days) {
+          const start = customWindow(entry.date, entry.date, timeZone)
+          if (Date.parse(start.from) < Date.now() - 30 * 86_400_000) continue
+          const target = answerLink(platforms[index]!, row.promptId, entry)
+          const { query } = target as { query: Record<string, unknown> }
+          expect(Object.keys(query).sort()).toEqual([
+            'checkId',
+            'engine',
+            'from',
+            'origin',
+            'promptId',
+            'to',
+          ])
+          const { filters } = answerFiltersFromQuery(query)
+          const params = buildRecordsParams(filters, buildWindows(filters.range, timeZone).current)
+          const search = new URLSearchParams()
+          for (const [key, value] of Object.entries(params))
+            for (const one of [value].flat()) search.append(key, String(one))
+          const page = answerRecords<MonitoringRecordPage & { totalCount: number }>(search)
+          expect(page.status).toBe(200)
+          expect(
+            page.body.totalCount,
+            `${row.promptId}/${platforms[index]!.engine}/${entry.date}`,
+          ).toBe(Number(entry.answerCount))
+          checked++
+        }
+      })
+    expect(checked).toBeGreaterThan(0)
   })
 })
 
 describe('隐藏空列', () => {
   it('所有行都没有回答且没有采集中的列被隐藏，单元格按列同步剔除', () => {
     const empty = { answerCount: 0, mentionedCount: 0, days: [], exposure: null, ranking: null }
-    const web = platform({
-      key: 'domestic_collector|doubao|scraped',
-      provider: 'domestic_collector',
-      captureMode: 'scraped',
-      channel: 'web',
-    })
-    const kimi = platform({ key: 'app_collector|kimi|app', engine: 'kimi' })
+    const qwen = platform({ platformKey: 'qwen', engine: 'qwen' })
+    const kimi = platform({ platformKey: 'kimi', engine: 'kimi' })
     const view = {
-      platforms: [platform(), web, kimi],
+      platforms: [platform(), qwen, kimi],
       rows: [
         {
           promptId: 'p1',
@@ -358,7 +413,7 @@ describe('矩阵单元格', () => {
 })
 
 describe('跳转回答记录', () => {
-  it('锁定当天、这一列的模型 / 接入方 / 采集方式、这一行的问题，并打开当天那条回答', () => {
+  it('锁定当天、这一列的模型、这一行的问题，并打开当天那条回答', () => {
     const target = answerLink(
       platform(),
       'prompt-1',
@@ -370,8 +425,6 @@ describe('跳转回答记录', () => {
       engine: 'doubao',
       from: '2026-12-11',
       to: '2026-12-11',
-      provider: 'app_collector',
-      captureMode: 'app',
       promptId: ['prompt-1'],
       origin: '可见度分析',
       checkId: 'check-9',
@@ -382,8 +435,6 @@ describe('跳转回答记录', () => {
     expect(parsed.filters).toMatchObject({
       engines: ['doubao'],
       range: { from: '2026-12-11', to: '2026-12-11' },
-      provider: 'app_collector',
-      captureMode: 'app',
       promptIds: ['prompt-1'],
       origin: '可见度分析',
     })
@@ -452,6 +503,19 @@ describe('汇总与分页', () => {
 })
 
 describe('可见度分析视图源码', () => {
+  it('列名优先用接口的 displayName；没有名称或只是模型代码时按代码取名', () => {
+    expect(platformLabel({ engine: 'qwen', displayName: '千问' })).toBe('千问')
+    expect(platformLabel({ engine: 'chatgpt', displayName: 'chatgpt' })).toBe('ChatGPT')
+    expect(platformLabel({ engine: 'doubao', displayName: ' ' })).toBe('豆包')
+  })
+  it('列标题只显示模型名', () => {
+    const source = readFileSync(
+      new URL('../src/views/Insights/components/VisibilityMatrix.vue', import.meta.url),
+      'utf8',
+    )
+    expect(source).toContain('{{ platformLabel(platform) }}')
+    expect(source).not.toMatch(/channel|captureMode|provider/)
+  })
   const read = (path: string) =>
     readFileSync(new URL(`../src/views/Insights/${path}`, import.meta.url), 'utf8')
   it('index.vue 不直接发请求，只经 useInsights；数据只来自 prompt-matrix', () => {

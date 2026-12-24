@@ -3,23 +3,21 @@ import { computed } from 'vue'
 import { Radar } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import AppChannelBadge from '@/components/common/AppChannelBadge.vue'
-import WebChannelBadge from '@/components/common/WebChannelBadge.vue'
 import ModelMark from '@/components/common/ModelMark.vue'
-import type { EnabledEngine } from '../logic'
+import type { EnabledPlatform } from '../logic'
 
 /**
- * 大模型监控配置：已启用引擎图标 + 套餐监控频次；「配置监控」跳转团队监控页并选中该品牌
+ * 大模型监控配置：已启用平台图标（每个平台一个）+ 套餐监控频次；「配置监控」跳转团队监控页并选中该品牌
  * （/team/monitoring?siteId=…，viewer 为「查看监控配置」）。
  * 右上角标记按 followsTeamDefault 显示「跟随团队默认」/「单独配置」。
- * 已启用但渠道已关闭的模型（目录不可用）图标置灰并提示不会采集；配置页不再把它们显示为已选，保存后移除。
+ * 已启用但暂不可用的平台图标置灰，恢复后自动采集。
  */
 const props = defineProps<{
   siteId: string
   brandName: string
   /** 品牌是否跟随团队默认监控配置；目标未加载时为 null（不显示标记）。 */
   followsTeamDefault: boolean | null
-  engines: EnabledEngine[]
+  platforms: EnabledPlatform[]
   /** 套餐 dailyMonitoringLimit；订阅未加载时为 null。 */
   dailyLimit: number | null
   loading: boolean
@@ -28,24 +26,11 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ retry: [] }>()
 const dailyFrequency = computed(() => `${props.dailyLimit ?? '—'} 次/天`)
-const hasApp = computed(() => props.engines.some((engine) => engine.channel === 'app'))
-const hasWeb = computed(() => props.engines.some((engine) => engine.channel === 'web'))
-/** 按所选频率采集的国内渠道（手机 App、网页端）；都没有时为空串。 */
-const platformChannels = computed(() =>
-  hasApp.value && hasWeb.value
-    ? '手机 App 与网页端'
-    : hasApp.value
-      ? '手机 App'
-      : hasWeb.value
-        ? '网页端'
-        : '',
+const unavailableCount = computed(
+  () => props.platforms.filter((platform) => !platform.available).length,
 )
-/** 已启用但渠道已关闭（目录不可用）的模型：图标置灰，不会采集。 */
-const closedCount = computed(
-  () => props.engines.filter((engine) => engine.available === false).length,
-)
-const engineTitle = (engine: EnabledEngine) =>
-  engine.available === false ? `${engine.label}（渠道已关闭，不会采集）` : engine.label
+const platformTitle = (platform: EnabledPlatform) =>
+  platform.available ? platform.label : `${platform.label}（暂不可用）`
 const configLink = computed(() => ({ path: '/team/monitoring', query: { siteId: props.siteId } }))
 </script>
 
@@ -85,33 +70,27 @@ const configLink = computed(() => ({ path: '/team/monitoring', query: { siteId: 
       </div>
       <template v-else>
         <ul
-          v-if="engines.length"
+          v-if="platforms.length"
           class="flex flex-wrap items-center gap-2"
           aria-label="已启用的监控引擎"
         >
           <li
-            v-for="engine in engines"
-            :key="engine.rowKey"
-            class="inline-flex items-center gap-1"
-            :class="engine.available === false ? 'opacity-50 grayscale' : ''"
-            :title="engineTitle(engine)"
+            v-for="platform in platforms"
+            :key="platform.platformKey"
+            class="inline-flex"
+            :class="platform.available ? '' : 'opacity-50 grayscale'"
+            :title="platformTitle(platform)"
           >
-            <ModelMark :engine="engine.engine" size="lg" />
-            <span class="sr-only">{{ engineTitle(engine) }}</span>
-            <AppChannelBadge v-if="engine.channel === 'app'" />
-            <WebChannelBadge v-else-if="engine.channel === 'web'" />
+            <ModelMark :engine="platform.platformKey" size="lg" />
+            <span class="sr-only">{{ platformTitle(platform) }}</span>
           </li>
         </ul>
-        <p v-if="closedCount" class="text-xs text-amber-700 tabular-nums">
-          {{ closedCount }} 个已启用渠道已关闭（置灰），不会采集。
-        </p>
         <p v-else class="text-sm text-muted-foreground">尚未启用任何监控引擎。</p>
+        <p v-if="unavailableCount" class="text-xs text-amber-700 tabular-nums">
+          {{ unavailableCount }} 个平台暂不可用，恢复后自动采集。
+        </p>
         <p class="text-xs text-muted-foreground tabular-nums">
-          {{
-            platformChannels
-              ? `套餐每日监控上限 ${dailyFrequency}，${platformChannels}按所选频率采集`
-              : dailyFrequency
-          }}
+          套餐每日监控上限 {{ dailyFrequency }}，按所选频率采集
         </p>
         <Button as-child :variant="canEdit ? 'default' : 'outline'" class="w-full">
           <RouterLink :to="configLink">{{ canEdit ? '配置监控' : '查看监控配置' }}</RouterLink>

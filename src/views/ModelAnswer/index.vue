@@ -79,7 +79,7 @@ watch(list.freshLoads, () =>
 const newAnswers = computed(() =>
   newAnswerCount(taskStatus.data.value?.completed, list.completedBaseline.value),
 )
-// 状态条的刷新按钮：重新加载列表，并立即复查当天主时隙是否因积分不足被跳过（补充积分后用）。
+// 状态条的刷新按钮：重新加载列表，并立即复查今日采集结论（补充积分后用）。
 function refreshAll() {
   list.reloadFresh()
   todayCollection.recheck()
@@ -112,7 +112,7 @@ const answerText = computed(() => answerDisplayText(record.value?.answer))
 const groupName = computed(() => groups.groupName(record.value?.promptId))
 const modelName = computed(() => (record.value ? resolveModelName(record.value.engine) : ''))
 
-// 用户改任何筛选都丢弃口碑页带来的快照令牌（新筛选建立新快照）；改所选模型同时清掉报表带来的模型范围与平台的 provider / captureMode。
+// 用户改任何筛选都丢弃口碑页带来的快照令牌（新筛选建立新快照）；改所选模型同时清掉报表带来的模型范围。
 function setFilters(next: Filters) {
   const rangeChanged = JSON.stringify(next.range) !== JSON.stringify(filters.value.range)
   filters.value = {
@@ -121,7 +121,7 @@ function setFilters(next: Filters) {
   }
 }
 function setEngines(engines: string[]) {
-  setFilters({ ...filters.value, engines, reportEngines: undefined, provider: '', captureMode: '' })
+  setFilters({ ...filters.value, engines, reportEngines: undefined })
 }
 
 // 窄屏：列表与详情二选一；点选记录进入详情，「返回列表」或改筛选回到列表。
@@ -330,9 +330,8 @@ async function copyAnswer() {
                   :queries="record.webQueries"
                   :query-availability="record.queryAvailability"
                   :citations="record.citations"
-                  :app="record.app"
+                  :citation-summary="record.citationSummary"
                   :unlinked="record.sourcesWithoutUrl"
-                  :web-total="record.webCitationsTotal"
                   :citation-availability="record.resultQuality?.citations?.availability"
                 />
                 <AnswerBody :detail="record" :highlights="detail.highlights.value" />

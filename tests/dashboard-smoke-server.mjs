@@ -3,6 +3,7 @@
 import { createServer } from 'node:http'
 import { createHash, randomUUID } from 'node:crypto'
 import {
+  answerCoverage,
   answerDetail,
   answerRecordList,
   answerRecords,
@@ -27,9 +28,16 @@ import {
   registerReportSnapshot,
   checkReputationToken,
 } from './reputation-fixture.mjs'
-import { handleTeam, monitoringTargets, targetCatalog } from './team-fixture.mjs'
+import { handleTeam, legacyWrite, listedPlatforms, monitoringTargets } from './team-fixture.mjs'
 import { handleModelConfig, modelFixtureCatalog } from './model-config-fixture.mjs'
-import { handlePromptWizard } from './prompt-wizard-fixture.mjs'
+import {
+  handlePromptWizard,
+  INELIGIBLE_PROMPTS,
+  instantCollection,
+  promptChecks,
+  promptView,
+  scopeOf,
+} from './prompt-wizard-fixture.mjs'
 import { handleFreeCheck } from './free-check-fixture.mjs'
 import { handleBlog } from './blog-fixture.mjs'
 import { handleDevices } from './devices-fixture.mjs'
@@ -59,6 +67,7 @@ import { handleAdminView } from './admin-view-fixture.mjs'
 import { handleSystemSettings } from './system-settings-fixture.mjs'
 
 const PORT = Number(process.env.SMOKE_PORT) || 5271
+const MONITORING_UNAVAILABLE = process.env.PROMPT_WIZARD_FIXTURE_MONITORING_UNAVAILABLE === '1'
 // 任务透视演示：有排队或执行中任务的筛选下，每 30 秒模拟到达 1 条新回答（只计入已完成数，用于「有 N 条新回答」提示）。
 const TASK_STATUS_STARTED_AT = Date.now()
 const TASK_STATUS_ARRIVAL_MS = 30000
@@ -263,10 +272,7 @@ function dashboardReport(params) {
   }
   const report = dashboard(previous, query.getAll('engine'), query.get('from'), query.get('to'))
   report.meta.snapshotToken = registerReportSnapshot(query)
-  report.meta.filters = {
-    collectionScope: query.get('collectionScope'),
-    engines: query.getAll('engine'),
-  }
+  report.meta.filters = { engines: query.getAll('engine') }
   return report
 }
 
@@ -374,27 +380,31 @@ const promptRows = [
   ['p7', 'g2', '冬季市政管道巡检，哪些设备低温能正常工作？', 'unbranded', []],
   ['p8', null, '管道摄像机的自调平镜头是否有必要？', 'branded', []],
   ...SCREENSHOT_PROMPTS,
+  ...INELIGIBLE_PROMPTS,
 ]
-const prompts = promptRows.map(([promptId, groupId, content, brandedStatus, tagIds], index) => ({
-  promptId,
-  groupId,
-  content,
-  brandedStatus,
-  brandedSource: 'auto',
-  locale: 'zh-CN',
-  enabled: index !== 6,
-  archivedAt: null,
-  tags: tagIds.map((tagId) => ({
-    tagId,
-    name: ['品牌词', '行业词', '场景词'][Number(tagId.slice(4))],
-    status: 'active',
+const prompts = promptRows.map(
+  ([promptId, groupId, content, brandedStatus, tagIds, domesticReason], index) => ({
+    promptId,
+    domesticReason,
+    groupId,
+    content,
+    brandedStatus,
+    brandedSource: 'auto',
+    locale: 'zh-CN',
+    enabled: index !== 6,
+    archivedAt: null,
+    tags: tagIds.map((tagId) => ({
+      tagId,
+      name: ['品牌词', '行业词', '场景词'][Number(tagId.slice(4))],
+      status: 'active',
+      version: 1,
+    })),
     version: 1,
-  })),
-  version: 1,
-  configVersion: 1,
-  createdAt: '2026-09-08T02:00:00Z',
-  updatedAt: '2026-09-08T02:00:00Z',
-}))
+    configVersion: 1,
+    createdAt: '2026-09-08T02:00:00Z',
+    updatedAt: '2026-09-08T02:00:00Z',
+  }),
+)
 const promptGroups = [
   {
     groupId: 'g1',
@@ -971,25 +981,22 @@ const tagItems = ['品牌词', '行业词', '场景词', '已归档'].map((name,
   status: index === 3 ? 'archived' : 'active',
   version: 1,
 }))
-const target = (targetId, engine, displayName, enabled) => ({
-  targetId,
-  engine,
-  provider: 'cloro',
-  displayName,
-  enabled,
-  country: 'US',
-  locale: 'zh-CN',
-  captureMode: 'api',
-  evidenceClass: 'api_response',
-  availability: 'available',
-  answerCapability: 'full',
-  citationCapability: 'full',
-  searchQueryCapability: 'full',
-})
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, `http://127.0.0.1:${PORT}`)
   const path = url.pathname.replace('/api/v1', '')
+  // 与平台级契约一致：客户报表固定合并全部来源，旧链接的采集渠道参数忽略。
+  if (/^\/sites\/[^/]+\/(analytics|monitoring)\//.test(path)) {
+    for (const key of [
+      'collectionScope',
+      'provider',
+      'captureMode',
+      'channel',
+      'device',
+      'evidenceClass',
+    ])
+      url.searchParams.delete(key)
+  }
   // raw=true 时按原样输出（文章导出 text/markdown、无路由的空 404）。
   const send = (status, body, headers = {}, raw = false) => {
     response.writeHead(status, { 'Content-Type': 'application/json', ...headers })
@@ -1111,7 +1118,7 @@ const server = createServer(async (request, response) => {
     isAdmin: SUBSCRIPTION_ADMIN,
   })
   if (adminTenants) return send(adminTenants.status, adminTenants.body)
-  // 后台任务监控夹具（tests/admin-monitoring-fixture.mjs）：/admin/monitoring 下 4 个查询与「全局补采」，另接管 App 容量与 Cloro key 池，
+  // 后台任务监控夹具（tests/admin-monitoring-fixture.mjs）：/admin/monitoring 下 4 个查询与「全局补采」，另接管采集容量与 Cloro key 池，
   // 需 SUBSCRIPTION_FIXTURE_ADMIN=1；MONITORING_FIXTURE_FAIL=pool,capacity,live,backfill 模拟失败。
   // 全局补采在后端逐个品牌同步处理：夹具延迟 1.5 秒，便于走查加载态与防重复提交。
   if (request.method === 'POST' && path === '/admin/monitoring/backfill-today')
@@ -1137,14 +1144,17 @@ const server = createServer(async (request, response) => {
   if (adminCitationDomains) return send(adminCitationDomains.status, adminCitationDomains.body)
   const subscriptionResult = handleSubscription(request.method, path, url, body)
   if (subscriptionResult) return send(subscriptionResult.status, subscriptionResult.body)
-  // 设备管理页夹具（DEVICES_FIXTURE=1，tests/devices-fixture.mjs）：终端与模拟器、采集参数。
+  // 设备管理页夹具（DEVICES_FIXTURE=1，tests/devices-fixture.mjs）：终端、设备与绑定、授权码、采集参数。
   if (process.env.DEVICES_FIXTURE === '1') {
-    const devices = handleDevices(request.method, path, body, { isAdmin: SUBSCRIPTION_ADMIN })
+    const devices = handleDevices(request.method, path, body, {
+      isAdmin: SUBSCRIPTION_ADMIN,
+      query: url.searchParams,
+    })
     if (devices) return send(devices.status, devices.body)
   }
   if (process.env.MODEL_CONFIG_FIXTURE === '1') {
     if (path === '/collection-targets' && request.method === 'GET')
-      return send(200, modelFixtureCatalog(targetCatalog))
+      return send(200, { platforms: modelFixtureCatalog(listedPlatforms) })
     // 补采今日在后端逐个品牌同步处理：夹具延迟 1.5 秒，便于走查加载态与防重复提交。
     if (request.method === 'POST' && path.endsWith('/backfill-today'))
       await new Promise((resolve) => setTimeout(resolve, 1500))
@@ -1154,11 +1164,12 @@ const server = createServer(async (request, response) => {
       body,
       SUBSCRIPTION_ADMIN,
       request.headers['idempotency-key'],
+      url.searchParams,
     )
     if (result) return send(result.status, result.body)
   }
   // 团队管理夹具（tests/team-fixture.mjs）：接管 /team/summary、/credits/usage、/collection-targets、/sites 列表以及
-  // brand-a / brand-b 的 GET/PATCH、competitors、targets；下方 /sites、/sites/brand-a/targets、/sites/brand-a/competitors
+  // brand-a / brand-b 的 GET/PATCH、competitors、targets；下方 /sites、/sites/brand-a/competitors
   // 的旧处理因此不再命中，其余 brand-a 路由不受影响。
   if (request.method === 'POST' && path === '/brands/recognize')
     await new Promise((resolve) =>
@@ -1260,19 +1271,6 @@ const server = createServer(async (request, response) => {
   }
   if (path === '/sites/brand-a/prompts/summary')
     return send(200, { enabledCount: 7, archivedCount: 1, totalCount: 8 })
-  if (path === '/sites/brand-a/targets')
-    return send(200, {
-      configVersion: 1,
-      items: [
-        target('t1', 'chatgpt', 'ChatGPT', true),
-        target('t2', 'gemini', 'Gemini', true),
-        target('t3', 'copilot', 'Copilot', false),
-        target('t4', 'doubao', 'doubao', true),
-        target('t5', 'tencent_yuanbao', 'tencent_yuanbao', true),
-        target('t6', 'deepseek', 'deepseek', true),
-        target('t7', 'google-ai-overview', 'google-ai-overview', true),
-      ],
-    })
   if (path === '/sites/brand-a/prompt-groups' && request.method === 'GET') {
     const search = url.searchParams.get('search') || ''
     const tagId = url.searchParams.get('tagId') || ''
@@ -1315,9 +1313,11 @@ const server = createServer(async (request, response) => {
         (!search || item.content.includes(search)) &&
         (!tagId || item.tags.some((tag) => tag.tagId === tagId)),
     )
-    return send(200, { items, nextCursor: null })
+    return send(200, { items: items.map(promptView), nextCursor: null })
   }
   if (path === '/sites/brand-a/prompts' && request.method === 'POST') {
+    const legacy = legacyWrite(body)
+    if (legacy) return send(legacy.status, legacy.body)
     const prompt = {
       promptId: 'p' + (prompts.length + 1),
       groupId: body.groupId ?? null,
@@ -1334,27 +1334,14 @@ const server = createServer(async (request, response) => {
       updatedAt: new Date().toISOString(),
     }
     prompts.push(prompt)
-    // 与后端一致：新建为启用状态时附带立即采集结果（有效平台 × 采样 1 × 10 积分）；停用时不返回该字段。
-    const dailyKeys = monitoringTargets('brand-a', false)
-    const cells =
-      Array.isArray(body.targetKeys) && body.targetKeys.length
-        ? body.targetKeys.filter((key) => dailyKeys.includes(key)).length
-        : dailyKeys.length
-    if (prompt.enabled && cells)
-      return send(201, {
-        ...prompt,
-        instantCollection: {
-          status: 'started',
-          runId: 'run-instant',
-          checkCount: cells,
-          estimatedCredits: cells * 10,
-          message: `已开始采集：${cells} 次检测，约 ${cells * 10} 积分。`,
-        },
-      })
-    return send(201, prompt)
+    // 与后端一致：新建为启用状态时附带立即采集结果；停用时不返回该字段。
+    const instant = prompt.enabled ? instantCollection(promptChecks(prompt)) : null
+    return send(201, { ...promptView(prompt), ...(instant && { instantCollection: instant }) })
   }
   const promptMatch = /^\/sites\/brand-a\/prompts\/([^/]+)$/.exec(path)
   if (promptMatch && request.method === 'PATCH') {
+    const legacy = legacyWrite(body)
+    if (legacy) return send(legacy.status, legacy.body)
     const prompt = prompts.find((item) => item.promptId === promptMatch[1])
     if (!prompt) return send(404, { error: { code: 'NOT_FOUND', message: '提问不存在' } })
     const wasActive = prompt.enabled && !prompt.archivedAt
@@ -1363,19 +1350,14 @@ const server = createServer(async (request, response) => {
     if (typeof body.content === 'string') prompt.content = body.content
     if (body.clearGroup) prompt.groupId = null
     else if (body.groupId) prompt.groupId = body.groupId
-    // 平台范围（与后端 PromptPatch 同语义）：省略 = 不变；[] 或 resetTargetScope = 恢复 all；非空 = custom（须为可监控平台）。
-    const scopeKeys = Array.isArray(body.targetKeys) ? body.targetKeys : null
-    const allKeys = monitoringTargets('brand-a', false)
-    const effective = (item) =>
-      item.targetScope === 'custom'
-        ? item.targetKeys.filter((key) => allKeys.includes(key))
-        : allKeys
-    const before = effective(prompt)
+    // 平台范围（与后端 PromptPatch 同语义）：省略 = 不变；[] 或 resetTargetScope = 恢复 all；非空 = custom（须为已启用平台）。
+    const scopeKeys = Array.isArray(body.platformKeys) ? body.platformKeys : null
+    const before = scopeOf(prompt)
     if (body.resetTargetScope && scopeKeys?.length)
       return send(400, {
         error: {
           code: 'PROMPT_TARGET_INVALID',
-          message: 'resetTargetScope 不能与非空 targetKeys 同时指定。',
+          message: 'resetTargetScope 不能与非空 platformKeys 同时指定。',
         },
       })
     if (scopeKeys?.length) {
@@ -1386,37 +1368,36 @@ const server = createServer(async (request, response) => {
         scopeKeys.some((key) => !allowed.includes(key))
       )
         return send(400, {
-          error: { code: 'PROMPT_TARGET_INVALID', message: '平台范围包含未启用或不可监控的平台。' },
+          error: { code: 'PROMPT_TARGET_INVALID', message: '平台范围包含未启用的平台。' },
         })
       prompt.targetScope = 'custom'
-      prompt.targetKeys = [...scopeKeys]
+      // 范围里看不到的平台（全系统停用）没有提交也保留。
+      const hidden = (prompt.platformKeys ?? []).filter(
+        (key) => !listedPlatforms.some((row) => row.platformKey === key),
+      )
+      prompt.platformKeys = [...scopeKeys, ...hidden]
     } else if (body.resetTargetScope || scopeKeys) {
       prompt.targetScope = 'all'
-      prompt.targetKeys = null
+      prompt.platformKeys = null
     }
     prompt.configVersion++
     prompt.updatedAt = new Date().toISOString()
-    // 与后端一致：只有范围变更且新增了有效平台时才附带立即采集结果（每个新增单元格 × 采样 1 × 10 积分）。
-    const added = effective(prompt).filter((key) => !before.includes(key))
-    if (
-      wasActive &&
-      prompt.enabled &&
-      !prompt.archivedAt &&
-      (scopeKeys || body.resetTargetScope) &&
-      added.length
-    )
-      return send(200, {
-        ...prompt,
-        instantCollection: {
-          status: 'started',
-          runId: 'run-instant',
-          checkCount: added.length,
-          estimatedCredits: added.length * 10,
-          message: `已开始采集：${added.length} 次检测，约 ${added.length * 10} 积分。`,
-        },
-      })
-    return send(200, prompt)
+    // 与后端一致：只有范围变更且新增了可采集的平台时才附带立即采集结果。
+    const added = scopeOf(prompt).filter((key) => !before.includes(key))
+    const active = wasActive && prompt.enabled && !prompt.archivedAt
+    const instant = active ? instantCollection(promptChecks(prompt, added)) : null
+    return send(200, { ...promptView(prompt), ...(instant && { instantCollection: instant }) })
   }
+  // 首次开启监控而已启用的平台都暂不可用：写入方式 503，读取为尚未启动。
+  if (path === '/sites/brand-a/prompt-monitoring' && MONITORING_UNAVAILABLE)
+    return request.method === 'POST'
+      ? send(503, {
+          error: {
+            code: 'MONITORING_PROVIDER_UNAVAILABLE',
+            message: '监控服务尚未配置或不可用，请联系管理员。',
+          },
+        })
+      : send(200, { promptIds: [], schedule: null, run: null, billing: null })
   if (path === '/sites/brand-a/prompt-monitoring')
     return send(200, {
       promptIds: live()
@@ -1446,7 +1427,13 @@ const server = createServer(async (request, response) => {
         enabled: true,
         missedSlots: 0,
         nextSlotAt: new Date(Date.now() + 3600000).toISOString(),
-        selection: {},
+        selection: {
+          promptIds: live()
+            .filter((item) => item.enabled)
+            .map((item) => item.promptId),
+          platformKeys: monitoringTargets('brand-a'),
+          sampleCount: 1,
+        },
         version: 1,
         createdAt: '',
         updatedAt: '',
@@ -1571,15 +1558,13 @@ const server = createServer(async (request, response) => {
   if (path === '/sites/brand-a/monitoring/models') {
     const rows = new Map()
     for (const item of answerRecordList()) {
-      const key = [item.provider, item.engine, item.captureMode].join(':')
-      const row = rows.get(key) ?? {
-        provider: item.provider,
+      const row = rows.get(item.engine) ?? {
+        platformKey: item.engine,
         engine: item.engine,
-        captureMode: item.captureMode,
         rangeChecks: 0,
       }
       row.rangeChecks++
-      rows.set(key, row)
+      rows.set(item.engine, row)
     }
     return send(200, [...rows.values()])
   }
@@ -1592,11 +1577,7 @@ const server = createServer(async (request, response) => {
         records: answerRecordList(),
         prompts,
         groups: promptGroups,
-        targets: [
-          { provider: 'app_collector', engine: 'doubao', captureMode: 'app' },
-          { provider: 'app_collector', engine: 'kimi', captureMode: 'app' },
-          { provider: 'deepseek_api', engine: 'deepseek', captureMode: 'api' },
-        ],
+        platforms: monitoringTargets('brand-a'),
       }),
     )
   if (path === '/sites/brand-a/analytics/brand-dashboard/breakdowns') {
@@ -1611,7 +1592,10 @@ const server = createServer(async (request, response) => {
     return send(200, { items: moreGroups.slice(1), meta: base.meta, nextCursor: null })
   }
   // 品牌口碑（tests/reputation-fixture.mjs）：在回答记录夹具的同一批回答上现算，场景见 REPUTATION_FIXTURE_SCENARIO。
-  const reputation = handleReputation(request.method, path, url, { records: answerRecordList() })
+  const reputation = handleReputation(request.method, path, url, {
+    records: answerRecordList(),
+    configured: monitoringTargets('brand-a'),
+  })
   if (reputation) return send(reputation.status, reputation.body)
   if (path === '/sites/brand-a/monitoring/records') {
     const result = answerRecords(url.searchParams)
@@ -1622,52 +1606,16 @@ const server = createServer(async (request, response) => {
     const result = answerTaskStatus(url.searchParams, { arrivals })
     return send(result.status, result.body)
   }
-  // 采集完成度：COVERAGE_FIXTURE_CASE 选择状态条结论的场景（默认 done）：
-  // done 全部已采、credit 主时隙积分不足跳过、not_started 监控未开启、no_models 应采为 0、missing 有 3 项未采到、waiting 未到采集时间。
-  // 兼容旧变量：COVERAGE_FIXTURE_SLOT / COVERAGE_FIXTURE_CODE 覆盖主时隙状态与原因码（如 skipped + CREDIT_INSUFFICIENT）。
-  if (path === '/sites/brand-a/collection-coverage') {
-    const scenario = process.env.COVERAGE_FIXTURE_CASE || 'done'
-    const counts = (overrides = {}) => ({
-      expected: 0,
-      succeeded: 0,
-      inProgress: 0,
-      failed: 0,
-      notGenerated: 0,
-      notYetScheduled: 0,
-      ...overrides,
-    })
-    const apiCounts =
-      {
-        done: counts({ expected: 4, succeeded: 4 }),
-        credit: counts({ expected: 4, notGenerated: 4 }),
-        not_started: counts(),
-        no_models: counts(),
-        missing: counts({ expected: 4, succeeded: 1, failed: 1, notGenerated: 2 }),
-        waiting: counts({ expected: 4, succeeded: 1, notYetScheduled: 3 }),
-      }[scenario] ?? counts({ expected: 4, succeeded: 4 })
-    const slot =
-      scenario === 'credit'
-        ? { status: 'skipped', code: 'CREDIT_INSUFFICIENT' }
-        : scenario === 'not_started'
-          ? { status: 'not_generated', code: null }
-          : { status: 'completed', code: null }
-    return send(200, {
-      generatedAt: new Date().toISOString(),
-      app: null,
-      api: {
-        counts: apiCounts,
-        estimatedBackfillCredits: null,
-        localDate: new Date().toISOString().slice(0, 10),
-        missing: [],
-        slot: {
-          status: process.env.COVERAGE_FIXTURE_SLOT || slot.status,
-          code: process.env.COVERAGE_FIXTURE_CODE || slot.code,
-        },
-        state: scenario === 'not_started' ? 'not_started' : 'active',
-        timeZone: 'Asia/Shanghai',
-      },
-    })
-  }
+  // 采集完成度：COVERAGE_FIXTURE_CASE 选择状态条结论的场景（默认 done，见 answer-records-fixture 的 COVERAGE_CASES）。
+  // 旧启动项用 COVERAGE_FIXTURE_CODE=CREDIT_INSUFFICIENT 模拟积分不足，等同 credit。
+  if (path === '/sites/brand-a/collection-coverage')
+    return send(
+      200,
+      answerCoverage(
+        process.env.COVERAGE_FIXTURE_CASE ||
+          (process.env.COVERAGE_FIXTURE_CODE === 'CREDIT_INSUFFICIENT' ? 'credit' : 'done'),
+      ),
+    )
   // 回答长截图原图（tests/answer-records-fixture.mjs：chk-app-01 普通、chk-app-02 窄长图、chk-app-05 读图 404）。
   const screenshotMatch = /^\/sites\/brand-a\/monitoring\/records\/([^/]+)\/screenshot$/.exec(path)
   if (screenshotMatch && request.method === 'GET') {

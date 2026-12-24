@@ -246,8 +246,9 @@ const loadedDomains = computed(() =>
 
         <!-- 右：域名表 -->
         <div class="min-w-0">
-          <div class="overflow-hidden rounded-lg border">
-            <table class="w-full text-sm">
+          <!-- 窄屏横向滚动：固定列宽超出屏幕时不能把域名列压成 0 宽。 -->
+          <div class="overflow-x-auto rounded-lg border">
+            <table class="w-full min-w-[680px] text-sm">
               <thead class="bg-muted/40 text-xs text-muted-foreground">
                 <tr>
                   <th scope="col" class="w-24 px-4 py-2.5 text-left font-medium">

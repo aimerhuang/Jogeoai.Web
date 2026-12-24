@@ -1,7 +1,7 @@
 import type { Schema } from '@/types'
 import request from '@/utils/request'
 
-/** 每日监控时刻（HH:mm，按各计划自己的时区解释）。每天只有一轮监控，官方接口与手机 App 共用。 */
+/** 每日监控时刻（HH:mm，按各计划自己的时区解释）。每天只有一轮监控，全部平台共用。 */
 export type MonitoringRoundTimes = Schema<'MonitoringRoundTimesPublicView'>
 /** 后台读取的设置：当前时刻、最后修改人与时间、默认值。 */
 export type MonitoringRoundTimesSettings = Schema<'MonitoringRoundTimesSettingsResponse'>

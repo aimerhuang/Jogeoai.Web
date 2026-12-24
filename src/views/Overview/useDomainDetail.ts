@@ -1,7 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import {
   citationDomainsApi,
-  snapshotScope,
   type CitationDomainDetail,
   type CitationMeta,
   type CitationSnapshot,
@@ -114,7 +113,7 @@ export function useDomainDetail(deps: DomainDetailDependencies) {
     try {
       const result = await api.domainDetail(
         deps.siteId(),
-        { snapshotToken: meta.snapshotToken, collectionScope: snapshotScope(meta), domain },
+        { snapshotToken: meta.snapshotToken, domain },
         current.signal,
       )
       if (disposed || id !== generation || owner !== bound || domain !== boundDomain) return
@@ -149,7 +148,7 @@ export function useDomainDetail(deps: DomainDetailDependencies) {
     try {
       const result = await api.domainDetail(
         deps.siteId(),
-        { snapshotToken: meta.snapshotToken, collectionScope: snapshotScope(meta), domain, engine },
+        { snapshotToken: meta.snapshotToken, domain, engine },
         current.signal,
       )
       if (disposed || id !== trendGeneration || parent !== generation) return

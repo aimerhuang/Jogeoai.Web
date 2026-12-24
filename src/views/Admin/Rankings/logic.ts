@@ -40,7 +40,7 @@ export const PLATFORMS: readonly { slug: string; name: string; provider: string 
   { slug: 'doubao', name: '豆包', provider: 'doubao_api' },
   { slug: 'deepseek', name: 'DeepSeek', provider: 'deepseek_api' },
   { slug: 'qwen', name: '千问', provider: 'packy_qwen' },
-  { slug: 'yuanbao', name: '元宝', provider: 'packy_yuanbao' },
+  { slug: 'yuanbao', name: '腾讯元宝', provider: 'packy_yuanbao' },
   { slug: 'qingyan', name: '智谱清言', provider: 'packy_glm' },
   { slug: 'kimi', name: 'Kimi', provider: 'packy_kimi' },
 ]

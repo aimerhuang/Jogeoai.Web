@@ -11,21 +11,18 @@ import { collectionChannelsApi, type CollectionChannel } from '@/api/collectionC
 import {
   modelVisibilityApi,
   MODEL_BACKFILL_TIMEOUT_MS,
-  type ModelBackfillChannelResult,
-  type ModelBackfillToday,
   type ModelVisibility,
 } from '@/api/modelVisibility'
 import request, { ApiError } from '@/utils/request'
+import { initialRoutes } from './platform-routes-data'
+import { channelClosingImpact } from '@/views/Admin/ModelConfig/routes'
 import {
-  BACKFILL_REASON_LABELS,
-  backfillCell,
-  backfillDescription,
-  backfillReason,
-  backfillSummary,
   canBackfill,
+  domesticState,
   issueCounts,
   modelState,
   overviewIssues,
+  problemStates,
   requestModeHint,
   ARTICLE_MODEL_LIMIT,
   answerDraft,
@@ -332,19 +329,19 @@ const visible = (
 })
 
 describe('采集模型分组与全系统显示开关', () => {
-  it('按可见性接口的分组与顺序列出模型，国内大模型对应各自连接行，文心与国外大模型没有连接行', () => {
+  it('按可见性接口的分组与顺序列出模型，国内大模型对应各自连接行，文心一言与国外大模型没有连接行', () => {
     const groups = modelGroups([
       visible('chatgpt', 'ChatGPT', 'international', 8),
       visible('ernie', '文心一言', 'domestic', 7, false),
       visible('zhipu_qingyan', '智谱清言', 'domestic', 4),
       visible('doubao', '豆包', 'domestic', 1),
-      visible('tencent_yuanbao', '元宝', 'domestic', 6),
+      visible('tencent_yuanbao', '腾讯元宝', 'domestic', 6),
       visible('gemini', 'Gemini', 'international', 11),
     ])
     expect(groups.domestic.map((row) => [row.engine, row.name, row.answerId])).toEqual([
       ['doubao', '豆包', 'doubao'],
       ['zhipu_qingyan', '智谱清言', 'glm'],
-      ['tencent_yuanbao', '元宝', 'yuanbao'],
+      ['tencent_yuanbao', '腾讯元宝', 'yuanbao'],
       ['ernie', '文心一言', null],
     ])
     expect(groups.domestic[3]!.visibility?.enabled).toBe(false)
@@ -442,15 +439,13 @@ describe('采集渠道开关', () => {
       ['app', 'App 采集', false],
       ['web', '网页采集', false],
     ])
-    expect(rows[0]!.description).toContain('国外大模型不受影响')
+    expect(rows[0]!.description).toContain('只用于公开行业榜单')
     for (const row of rows) {
       expect(row.description).not.toContain('Cloro')
       expect(row.name).not.toContain('安卓')
     }
     expect(rows[1]!.description).toContain('首页免费体检')
-    expect(rows[2]!.description).toBe(
-      '国内大模型网页端采集（网页节点）。关闭后各品牌的网页端停止排程，已勾选的配置保留',
-    )
+    expect(rows[2]!.description).toContain('没有备用的停止采集')
     // 未执行 091 时后端不返回 web 行：页面只列 api / app。
     expect(channelRows([channel('api'), channel('app')]).map((row) => row.channel)).toEqual([
       'api',
@@ -459,24 +454,59 @@ describe('采集渠道开关', () => {
     expect(channelRows([channel('app')]).map((row) => row.channel)).toEqual(['app'])
     expect(channelRows(null)).toEqual([])
   })
-  it('关闭确认说明受影响品牌数、停采停扣与隐藏、历史保留与自动恢复', () => {
-    const text = channelDisableDescription('api', '3')
-    expect(text).toContain('当前有 3 个品牌启用了该渠道')
-    expect(text).toContain(
-      '关闭后停止该渠道的新采集与扣费。历史回答仍可查看、筛选并计入报表。重新开启后各品牌按原配置自动恢复采集。',
+  it('关闭确认按主备设置列出改用备用、停止采集与将失去备用渠道的平台；设置没读到时只显示品牌数', () => {
+    const web = channelDisableDescription('web', '3', initialRoutes())
+    expect(web).toContain('当前有 3 个品牌的平台以「网页端」为主渠道或备用渠道')
+    expect(web).toContain('改用备用：千问、Kimi')
+    expect(web).toContain('停止采集：文心一言')
+    expect(web).toContain('将失去备用渠道（仍由主渠道采集）：豆包、DeepSeek、智谱清言、腾讯元宝')
+    expect(web).toContain('已排队的任务照常结束')
+    // 首页免费体检只走 App。
+    expect(web).not.toContain('免费体检')
+    const app = channelDisableDescription('app', 0, initialRoutes())
+    expect(app).toContain('当前没有品牌的平台以「App」为主渠道或备用渠道')
+    expect(app).toContain('改用备用：豆包、DeepSeek、智谱清言、腾讯元宝')
+    expect(app).not.toContain('停止采集')
+    expect(app).toContain('将失去备用渠道（仍由主渠道采集）：千问、Kimi')
+    expect(app).toContain('首页免费体检将同时暂停')
+    const unread = channelDisableDescription('web', 2, null)
+    expect(unread).toContain('当前有 2 个品牌')
+    expect(unread).not.toMatch(/改用备用|停止采集|失去备用/)
+    expect(unread).toContain('主备设置没有读到')
+    // 国内 API 只影响公开行业榜单，不列品牌与平台。
+    const official = channelDisableDescription('api', 5, initialRoutes())
+    expect(official).toContain('只影响公开行业榜单')
+    expect(official).not.toMatch(/个品牌|改用备用|停止采集|失去备用/)
+  })
+  it('失去备用只列此刻由主渠道采集、且备用可用的平台；每个平台只出现在一类里', () => {
+    const routes = initialRoutes()
+    const close = (platformKey: string, channel: string) => {
+      const state = routes
+        .find((item) => item.platformKey === platformKey)!
+        .channels.find((item) => item.channel === channel)!
+      Object.assign(state, { available: false, unavailableReason: 'no_account' })
+    }
+    // 豆包的网页端备用本来就没有账号：关闭后没有变化。千问主渠道没有账号，此刻由 App 采集。
+    close('doubao', 'web')
+    close('qwen', 'web')
+    expect(channelClosingImpact(routes, 'web')).toEqual({
+      switched: ['Kimi'],
+      stopped: ['文心一言'],
+      unbacked: ['DeepSeek', '智谱清言', '腾讯元宝'],
+    })
+    expect(channelClosingImpact(routes, 'app')).toEqual({
+      switched: ['DeepSeek', '智谱清言', '腾讯元宝'],
+      stopped: ['豆包', '千问'],
+      unbacked: ['Kimi'],
+    })
+    // 没有平台正在用它采集时，仍说明会失去备用的平台。
+    const onlyBackup = channelDisableDescription(
+      'web',
+      1,
+      initialRoutes().filter((item) => item.platformKey === 'doubao'),
     )
-    expect(text).toContain('国外大模型不受影响。')
-    expect(text).not.toMatch(/Cloro|网页|安卓/)
-    const app = channelDisableDescription('app', 0)
-    expect(app).toContain('当前没有品牌启用该渠道')
-    expect(app).toContain('首页免费体检')
-    expect(app).not.toMatch(/Cloro|网页|安卓/)
-    expect(channelDisableDescription('api', 'n/a')).toContain('当前没有品牌启用该渠道')
-    // 网页采集：已勾选的配置保留，不提首页免费体检（体检只走 App）。
-    const web = channelDisableDescription('web', 2)
-    expect(web).toContain('当前有 2 个品牌启用了该渠道')
-    expect(web).toContain('已勾选的网页端配置保留')
-    expect(web).not.toMatch(/免费体检|Cloro|安卓/)
+    expect(onlyBackup).toContain('当前没有平台正在用它采集。')
+    expect(onlyBackup).toContain('将失去备用渠道（仍由主渠道采集）：豆包')
   })
   it('最后修改：种子行按当前状态显示默认开启 / 关闭，有修改人时带名字与时间', () => {
     expect(channelModified(channel('api'))).toBe('尚未修改（默认开启）')
@@ -702,92 +732,141 @@ it('文章写作模型接口使用后台路径并对 id 编码', async () => {
 
 describe('分 Tab 后的综合状态与总控待处理', () => {
   const ok = { label: '可用', tone: 'good' as const, reason: '' }
-  const state = (visible: boolean | null, connection: typeof ok | null, hasConnection = true) =>
-    modelState({ visible, hasConnection, connection })
-  it('全局关闭优先；无接入、接口停用、待配置、不可用、运行中依次判定；未读到连接不是 0 也不是问题', () => {
-    expect(state(false, { label: '未配置', tone: 'warn', reason: 'x' } as never).key).toBe('off')
-    expect(state(true, null, false)).toMatchObject({ key: 'none', label: '无接入' })
+  const state = (visible: boolean | null, connection: typeof ok | null) =>
+    modelState({ visible, connection })
+  const missing = { label: '未配置', tone: 'warn' as const, reason: '缺少凭证' }
+  it('国外大模型：全局关闭优先；接口停用、待配置、不可用、运行中依次判定；未读到连接不是问题', () => {
+    expect(state(false, missing as never).key).toBe('off')
     expect(state(null, { label: '已停用', tone: 'neutral', reason: '' } as never)).toMatchObject({
       key: 'paused',
       label: '接口停用',
       tone: 'warn',
     })
-    expect(
-      state(true, { label: '未配置', tone: 'warn', reason: '缺少凭证' } as never),
-    ).toMatchObject({
-      key: 'setup',
-      reason: '缺少凭证',
-    })
+    expect(state(true, missing as never)).toMatchObject({ key: 'setup', reason: '缺少凭证' })
     expect(state(true, { label: '不可用', tone: 'bad', reason: '耗尽' } as never).key).toBe('down')
     expect(state(true, ok)).toMatchObject({ key: 'running', label: '运行中', tone: 'good' })
     expect(state(true, null).key).toBe('unknown')
   })
-  it('待处理只收需要管理员处理的条目，已全局关闭的模型不进清单；读取失败也算一条', () => {
-    const setup = state(true, { label: '未配置', tone: 'warn', reason: '缺少凭证' } as never)
-    const issues = overviewIssues({
-      domestic: [
-        { engine: 'kimi', name: 'Kimi', state: setup, source: { error: '' } },
-        { engine: 'doubao', name: '豆包', state: state(true, ok), source: { error: '' } },
-        {
-          engine: 'qwen',
-          name: '千问',
-          state: state(false, null),
-          source: { error: '读取失败' },
-        },
-        {
-          engine: 'glm',
-          name: '智谱清言',
-          state: state(true, null),
-          source: { error: 'HTTP 500' },
-        },
-        { engine: 'ernie', name: '文心一言', state: state(true, null, false), source: null },
-      ],
-      internationalVisible: true,
-      cloro: { status: { label: '不可用', tone: 'bad', reason: '全部耗尽' }, error: '' },
-      article: { data: { migrated: true, items: [] }, error: '' },
-      research: {
-        rows: [
-          { id: 'openai-compatible', status: { label: '可用', tone: 'good', reason: '' } },
-          { id: 'deepseek-article', status: { label: '未初始化', tone: 'neutral', reason: '' } },
-        ],
-        error: '',
-      },
-      channelsError: '',
-      visibilityError: '',
+  it('国内大模型取自主备设置：运行中、备用采集中、无可用渠道；没有读到时不当成问题', () => {
+    const [doubao] = initialRoutes()
+    const down = (channels: string[]) => ({
+      ...doubao!,
+      channels: doubao!.channels.map((item) =>
+        channels.includes(item.channel)
+          ? { ...item, available: false, unavailableReason: 'no_account' as const, accounts: 0 }
+          : item,
+      ),
     })
+    const of = (route: typeof doubao | null, visible = true, unread?: string) =>
+      domesticState({ visible, route: route ?? null, unread })
+    expect(of(doubao!)).toMatchObject({ key: 'running', label: '运行中', tone: 'good' })
+    // 备用不可用不影响主渠道采集。
+    expect(of(down(['web'])).key).toBe('running')
+    expect(of(down(['app']))).toEqual({
+      key: 'backup',
+      label: '备用采集中',
+      tone: 'warn',
+      reason: '主渠道（App）没有可用账号',
+    })
+    expect(of(down(['app', 'web']))).toMatchObject({
+      key: 'blocked',
+      label: '无可用渠道',
+      tone: 'bad',
+      reason: '主渠道（App）没有可用账号，备用渠道（网页端）没有可用账号',
+    })
+    const single = { ...down(['app']), backupChannel: null }
+    expect(of(single)).toMatchObject({ key: 'blocked', reason: expect.stringContaining('未设置') })
+    expect(of(down(['app', 'web']), false).key).toBe('off')
+    expect(of(null)).toMatchObject({ key: 'unknown', label: '读取中' })
+    expect(of(null, true, '读取失败')).toMatchObject({ key: 'unknown', label: '读取失败' })
+    expect(problemStates).not.toContain('unknown')
+  })
+  const issueInput = (overrides: Partial<Parameters<typeof overviewIssues>[0]> = {}) => ({
+    domestic: [],
+    routesError: '',
+    apiChannelOpen: true,
+    internationalVisible: false,
+    cloro: { status: null, error: '' },
+    article: { data: null, error: '' },
+    research: { rows: null, error: '' },
+    channelsError: '',
+    visibilityError: '',
+    ...overrides,
+  })
+  const running = state(true, ok)
+  const row = (
+    engine: string,
+    name: string,
+    current = running,
+    official: { status: typeof ok | typeof missing | null; error: string } | null = {
+      status: ok,
+      error: '',
+    },
+  ) => ({ engine, name, state: current, official })
+  it('待处理只收需要管理员处理的条目，已全局关闭的模型不进清单；读取失败也算一条', () => {
+    const blocked = { key: 'blocked', label: '无可用渠道', tone: 'bad', reason: 'x' } as const
+    const issues = overviewIssues(
+      issueInput({
+        domestic: [
+          row('kimi', 'Kimi', running, { status: missing, error: '' }),
+          row('doubao', '豆包'),
+          row('qwen', '千问', state(false, null), { status: null, error: '读取失败' }),
+          row('glm', '智谱清言', running, { status: null, error: 'HTTP 500' }),
+          row('ernie', '文心一言', blocked, null),
+        ],
+        internationalVisible: true,
+        cloro: { status: { label: '不可用', tone: 'bad', reason: '全部耗尽' }, error: '' },
+        article: { data: { migrated: true, items: [] }, error: '' },
+        research: {
+          rows: [
+            { id: 'openai-compatible', status: ok },
+            { id: 'deepseek-article', status: { label: '未初始化', tone: 'neutral', reason: '' } },
+          ],
+          error: '',
+        },
+      }),
+    )
     expect(issues.map((issue) => [issue.key, issue.tab, issue.label])).toEqual([
-      ['domestic-kimi', 'AdminModelDomestic', '待配置'],
-      ['domestic-glm', 'AdminModelDomestic', '读取失败'],
+      ['official-kimi', 'AdminModelDomestic', '未配置'],
+      ['official-glm', 'AdminModelDomestic', '读取失败'],
+      ['domestic-ernie', 'AdminModelDomestic', '无可用渠道'],
       ['cloro', 'AdminModelCloro', '不可用'],
       ['article', 'AdminModelArticle', '不可用'],
       ['research-deepseek-article', 'AdminModelFunctions', '未初始化'],
     ])
-    expect(issues[0]!.engine).toBe('kimi')
+    expect(issues[0]).toMatchObject({
+      engine: 'kimi',
+      subject: '公开行业榜单接口',
+      reason: 'Kimi：缺少凭证',
+    })
     expect(issues[1]!.engine).toBe('glm')
-    expect(issueCounts(issues).get('AdminModelDomestic')).toBe(2)
+    expect(issueCounts(issues).get('AdminModelDomestic')).toBe(3)
+  })
+  it('「国内 API」关闭时不列官方接口的问题；采集方式读取失败算一条', () => {
+    const domestic = [row('kimi', 'Kimi', running, { status: missing, error: '' })]
+    expect(overviewIssues(issueInput({ domestic, apiChannelOpen: false }))).toEqual([])
+    expect(
+      overviewIssues(issueInput({ routesError: 'HTTP 500' })).map((issue) => [
+        issue.tab,
+        issue.subject,
+        issue.label,
+      ]),
+    ).toEqual([['AdminModelDomestic', '采集方式', '读取失败']])
   })
   it('国外大模型全部关闭时不报共享接入；文章模型未迁移或尚未读到时不报', () => {
-    const issues = overviewIssues({
-      domestic: [],
-      internationalVisible: false,
-      cloro: { status: { label: '未配置', tone: 'warn', reason: '缺少有效接口地址' }, error: '' },
-      article: { data: { migrated: false, items: [] }, error: '' },
-      research: { rows: null, error: '' },
-      channelsError: '',
-      visibilityError: '',
-    })
+    const issues = overviewIssues(
+      issueInput({
+        cloro: {
+          status: { label: '未配置', tone: 'warn', reason: '缺少有效接口地址' },
+          error: '',
+        },
+        article: { data: { migrated: false, items: [] }, error: '' },
+      }),
+    )
     expect(issues).toEqual([])
     expect(
-      overviewIssues({
-        domestic: [],
-        internationalVisible: false,
-        cloro: { status: null, error: '' },
-        article: { data: null, error: '' },
-        research: { rows: null, error: '' },
-        channelsError: 'HTTP 503',
-        visibilityError: '',
-      }).map((issue) => issue.subject),
-    ).toEqual(['采集渠道'])
+      overviewIssues(issueInput({ channelsError: 'HTTP 503' })).map((issue) => issue.subject),
+    ).toEqual(['采集方式紧急开关'])
   })
   it('豆包按请求模式提示接口路径规则，其他模型不提示', () => {
     expect(requestModeHint('doubao', { requestMode: 'messages' } as never)).toContain(
@@ -799,224 +878,18 @@ describe('分 Tab 后的综合状态与总控待处理', () => {
 })
 
 describe('补采今日', () => {
-  const result = (overrides: Partial<ModelBackfillChannelResult>): ModelBackfillChannelResult => ({
-    status: 'skipped',
-    reasonCode: null,
-    message: '服务端说明',
-    pairCount: 0,
-    estimatedCredits: 0,
-    replayed: false,
-    ...overrides,
-  })
   it('只在有全局启用开关且模型启用时可补采', () => {
     const view = { enabled: true } as ModelVisibility
     expect(canBackfill({ visibility: view })).toBe(true)
     expect(canBackfill({ visibility: { ...view, enabled: false } })).toBe(false)
     // 可见性接口不可用（未迁移 057 / 读取失败）时没有开关，也不显示补采按钮。
     expect(canBackfill({ visibility: null })).toBe(false)
-    // 文心一言没有 API 接入，但有全局启用开关，同样可以补采（只有网页渠道）。
+    // 文心一言没有 API 接入，但有全局启用开关，同样可以补采。
     const [ernie] = modelGroups([
       { ...view, engine: 'ernie', displayName: '文心一言', group: 'domestic', order: 7 },
     ]).domestic
     expect(ernie!.answerId).toBeNull()
     expect(canBackfill(ernie!)).toBe(true)
-  })
-  it('确认说明：只补该模型、按当前周期判断、不受采集端状态影响，不再有每天一次的限制', () => {
-    // 结果的 brandCount 不含系统 / 已删除团队，可能小于列表的 affectedBrands：确认框不引用品牌数。
-    const text = backfillDescription('文心一言')
-    expect(text).not.toMatch(/\d+ 个品牌/)
-    expect(text).toContain('用到「文心一言」的品牌')
-    expect(text).toContain('当前周期还没有采到结果的组合重新下发（API、App 与网页渠道）')
-    expect(text).toContain('设备正在采集的跳过')
-    expect(text).toContain('平台暂停时照常排队、恢复后才会采集')
-    expect(text).toContain('按每日监控口径扣品牌积分，采到才扣')
-    expect(text).toContain('不限次数')
-    expect(text).not.toContain('今天已')
-  })
-  it('原因码显示中文，未知码（含已删除的 APP_PLATFORM_PAUSED）退回服务端说明', () => {
-    for (const [code, label] of [
-      ['CREDIT_INSUFFICIENT', '积分不足'],
-      ['TENANT_FROZEN', '团队已冻结'],
-      ['PLAN_MODEL_NOT_INCLUDED', '不在当前套餐内'],
-      ['MONITORING_PAUSED', '监控已暂停'],
-      ['MONITORING_NOT_STARTED', '未开启监控'],
-      ['SCHEDULED_SLOT_PENDING', '定时采集进行中'],
-      ['NOTHING_TO_BACKFILL', '无需补采（本周期已采到或还没到定时采集时间）'],
-      ['APP_CHANNEL_NOT_OPEN', 'App 渠道未开放'],
-      ['APP_PLATFORM_UNAVAILABLE', 'App 平台无可用入口'],
-      ['BACKFILL_FAILED', '处理失败，可稍后重试'],
-    ])
-      expect(backfillReason(result({ reasonCode: code }))).toBe(label)
-    expect(Object.keys(BACKFILL_REASON_LABELS)).not.toContain('APP_PLATFORM_PAUSED')
-    expect(backfillReason(result({ reasonCode: 'APP_PLATFORM_PAUSED', message: '原文' }))).toBe(
-      '原文',
-    )
-    expect(backfillReason(result({ reasonCode: 'SITE_ARCHIVED', message: '品牌已归档。' }))).toBe(
-      '品牌已归档。',
-    )
-    expect(backfillReason(result({ reasonCode: 'toString', message: '原文' }))).toBe('原文')
-  })
-  it('网页端列复用 App 的原因码，文案换成网页端；其他码与不分渠道时不变', () => {
-    expect(backfillReason(result({ reasonCode: 'APP_PLATFORM_UNAVAILABLE' }), 'web')).toBe(
-      '网页端平台无可用入口',
-    )
-    expect(backfillReason(result({ reasonCode: 'APP_PLATFORM_UNAVAILABLE' }), 'app')).toBe(
-      'App 平台无可用入口',
-    )
-    expect(backfillReason(result({ reasonCode: 'SCHEDULED_SLOT_PENDING' }), 'web')).toBe(
-      '网页端定时采集进行中',
-    )
-    expect(backfillReason(result({ reasonCode: 'MONITORING_NOT_STARTED' }), 'web')).toBe(
-      '未开启监控',
-    )
-    expect(backfillCell(result({ reasonCode: 'APP_PLATFORM_UNAVAILABLE' }), 'web')).toMatchObject({
-      label: '未补采',
-      detail: '网页端平台无可用入口',
-    })
-    expect(
-      backfillCell(result({ reasonCode: 'CREDIT_INSUFFICIENT', estimatedCredits: 30 }), 'web'),
-    ).toMatchObject({ label: '积分不足', tone: 'warn', detail: '预计需 30 积分 · 未补采' })
-    // 品牌没有网页端目标或「网页采集」已关闭：不适用，显示「—」，悬停看服务端说明。
-    expect(
-      backfillCell(
-        result({ status: 'notApplicable', message: '品牌没有该模型的网页端监控目标。' }),
-        'web',
-      ),
-    ).toEqual({
-      label: '—',
-      tone: null,
-      detail: '',
-      note: '',
-      title: '品牌没有该模型的网页端监控目标。',
-    })
-  })
-  it('单元格：发起、新排队 + 重新下发、只重新下发、正在采集中、暂停平台与重试返回', () => {
-    expect(
-      backfillCell(
-        result({ status: 'started', pairCount: 6, estimatedCredits: 60, leasedCount: 1 }),
-      ),
-    ).toEqual({
-      label: '已发起',
-      tone: 'good',
-      detail: '6 个组合 · 正在采集中 1 个 · 预计 60 积分',
-      note: '',
-      title: '服务端说明',
-    })
-    expect(
-      backfillCell(
-        result({ status: 'queued', pairCount: 2, requeuedCount: '3', estimatedCredits: 24 }),
-      ),
-    ).toMatchObject({
-      label: '已排队',
-      tone: 'good',
-      detail: '新排队 2 个组合 · 重新下发 3 个 · 预计 24 积分',
-    })
-    // 只重新下发：status 仍为 queued、pairCount 为 0。
-    expect(
-      backfillCell(
-        result({
-          status: 'queued',
-          requeuedCount: 4,
-          leasedCount: 1,
-          pausedPlatforms: ['kimi', 'doubao'],
-        }),
-      ),
-    ).toMatchObject({
-      label: '已重新下发',
-      tone: 'good',
-      detail: '重新下发 4 个 · 正在采集中 1 个',
-      note: '平台暂停中：Kimi、豆包，恢复后才会采集',
-    })
-    // 同一个键重试：返回那次已下发的结果，没有再次下发。
-    expect(backfillCell(result({ status: 'queued', pairCount: 3, replayed: true }))).toMatchObject({
-      label: '已排队',
-      tone: 'neutral',
-      detail: '新排队 3 个组合 · 重试返回，未重复下发',
-    })
-    // 旧服务端没有新字段时照常显示。
-    const legacy = result({
-      status: 'started',
-      pairCount: 2,
-    }) as Partial<ModelBackfillChannelResult>
-    delete legacy.requeuedCount
-    delete legacy.leasedCount
-    delete legacy.pausedPlatforms
-    expect(backfillCell(legacy as ModelBackfillChannelResult)).toMatchObject({
-      detail: '2 个组合',
-      note: '',
-    })
-  })
-  it('单元格：积分不足、处理失败、跳过、无需补采（含正在采集中）与不适用', () => {
-    expect(
-      backfillCell(result({ reasonCode: 'CREDIT_INSUFFICIENT', estimatedCredits: '40.5' })),
-    ).toMatchObject({ label: '积分不足', tone: 'warn', detail: '预计需 40.5 积分 · 未补采' })
-    expect(backfillCell(result({ reasonCode: 'BACKFILL_FAILED' }))).toMatchObject({
-      label: '处理失败',
-      tone: 'bad',
-      detail: '处理失败，可稍后重试',
-    })
-    expect(backfillCell(result({ reasonCode: 'TENANT_FROZEN' }))).toMatchObject({
-      label: '未补采',
-      tone: 'neutral',
-      detail: '团队已冻结',
-    })
-    expect(
-      backfillCell(result({ status: 'nothingToBackfill', reasonCode: 'NOTHING_TO_BACKFILL' })),
-    ).toMatchObject({ label: '无需补采', detail: '无需补采（本周期已采到或还没到定时采集时间）' })
-    expect(
-      backfillCell(
-        result({ status: 'nothingToBackfill', reasonCode: 'NOTHING_TO_BACKFILL', leasedCount: 2 }),
-      ),
-    ).toMatchObject({ label: '无需补采', detail: '正在采集中 2 个' })
-    expect(
-      backfillCell(result({ status: 'notApplicable', message: '品牌没有该模型的 App 监控目标。' })),
-    ).toEqual({
-      label: '—',
-      tone: null,
-      detail: '',
-      note: '',
-      title: '品牌没有该模型的 App 监控目标。',
-    })
-    expect(
-      backfillCell(result({ status: 'notApplicable', reasonCode: 'APP_CHANNEL_NOT_OPEN' })).detail,
-    ).toBe('App 渠道未开放')
-  })
-  it('汇总：品牌、渠道与组合三种口径，零值保留 0；重试返回只在大于 0 时显示；旧服务端缺新计数按 0', () => {
-    const view: ModelBackfillToday = {
-      engine: 'ernie',
-      brandCount: 5,
-      apiStarted: 1,
-      appQueued: 0,
-      appRequeued: 7,
-      webQueued: 2,
-      webRequeued: '1',
-      leased: '2',
-      creditInsufficient: '2',
-      skipped: 3,
-      replayed: 0,
-      items: [],
-    }
-    expect(backfillSummary(view)).toEqual([
-      { key: 'brandCount', label: '检查品牌', unit: '', value: '5' },
-      { key: 'apiStarted', label: 'API 已发起', unit: '品牌', value: '1', tone: 'good' },
-      { key: 'appQueued', label: 'App 新排队', unit: '品牌', value: '0' },
-      { key: 'appRequeued', label: 'App 重新下发', unit: '组合', value: '7', tone: 'good' },
-      { key: 'webQueued', label: '网页新排队', unit: '品牌', value: '2', tone: 'good' },
-      { key: 'webRequeued', label: '网页重新下发', unit: '组合', value: '1', tone: 'good' },
-      { key: 'leased', label: '正在采集中', unit: '组合', value: '2' },
-      { key: 'creditInsufficient', label: '积分不足', unit: '渠道', value: '2', tone: 'warn' },
-      { key: 'skipped', label: '其他跳过', unit: '渠道', value: '3' },
-    ])
-    const legacy = { ...view, replayed: 2 }
-    delete legacy.appRequeued
-    delete legacy.leased
-    delete legacy.webQueued
-    delete legacy.webRequeued
-    const stats = backfillSummary(legacy)
-    expect(stats.find((stat) => stat.key === 'appRequeued')?.value).toBe('0')
-    expect(stats.find((stat) => stat.key === 'webQueued')?.value).toBe('0')
-    expect(stats.find((stat) => stat.key === 'leased')?.value).toBe('0')
-    expect(stats.at(-1)).toEqual({ key: 'replayed', label: '重试返回', unit: '渠道', value: '2' })
   })
   it('请求按引擎编码路径、总是带 JSON 对象、带本次点击的 Idempotency-Key，并放宽超时', async () => {
     const post = vi.spyOn(request, 'post').mockResolvedValue({})

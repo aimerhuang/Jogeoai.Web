@@ -1,4 +1,3 @@
-import { reportParams, type CollectionScope } from '@/utils/collectionScope'
 import request from '@/utils/request'
 import type { CursorParams, Schema } from '@/types'
 
@@ -42,7 +41,6 @@ export type SourceSort =
 
 /** GET /sites/{siteId}/sources 的查询参数（与 SourcesController.List 一致）。 */
 export interface SourceListParams extends CursorParams {
-  collectionScope?: CollectionScope
   /** 标题或链接；为 YYYY-MM-DD 时还匹配发布日期 / 最早 / 最近被引，1–200 字。 */
   q?: string
   /** true 已被引用 / false 未被引用 / 不传为全部。 */
@@ -62,7 +60,7 @@ export const sourcesApi = {
   /** 信源清单（品牌成员可读，含 viewer）。400 INVALID_FILTER / INVALID_CURSOR，422 SOURCE_LIST_TOO_LARGE。 */
   list: (siteId: string, params: SourceListParams = {}, signal?: AbortSignal) =>
     request.get<SourceListPage>(`${site(siteId)}/sources`, {
-      params: reportParams(params),
+      params,
       signal,
     }),
 
@@ -96,10 +94,7 @@ export const sourcesApi = {
 
   /** 自有域名列表与汇总（品牌成员可读）。 */
   ownedDomains: (siteId: string, signal?: AbortSignal) =>
-    request.get<OwnedDomainList>(`${site(siteId)}/owned-domains`, {
-      params: { collectionScope: 'all' },
-      signal,
-    }),
+    request.get<OwnedDomainList>(`${site(siteId)}/owned-domains`, { signal }),
   /** 添加附加域名；成功返回刷新后的列表。409 CONFIG_VERSION_CONFLICT 表示品牌配置已变化。 */
   addOwnedDomain: (siteId: string, body: OwnedDomainCreateRequest) =>
     request.post<OwnedDomainList>(`${site(siteId)}/owned-domains`, body),

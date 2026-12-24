@@ -8,10 +8,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import AppChannelBadge from '@/components/common/AppChannelBadge.vue'
-import WebChannelBadge from '@/components/common/WebChannelBadge.vue'
 import { formatDate } from '@/utils/format'
-import { durationSince, isWebBinding } from '../logic'
+import ChannelBadge from '@/views/Admin/components/ChannelBadge.vue'
+import { durationSince, isWebBinding, stopReasonText } from '../logic'
 defineProps<{
   device: Device | null
   bindings: Binding[]
@@ -22,16 +21,6 @@ defineProps<{
   now: number
 }>()
 defineEmits<{ close: []; retry: []; toggle: [binding: Binding, enabled: boolean] }>()
-const reasons: Record<NonNullable<Binding['stopReason']>, string> = {
-  login_required: '需要登录',
-  challenge_required: '需要人工验证',
-  device_offline: '模拟器掉线',
-  contract_changed: '页面合同变更',
-  contract_unverified: '页面合同待审阅',
-  version_mismatch: '版本不匹配',
-  emulator_rejected: 'App 拒绝模拟器',
-  disabled_by_operator: '运营停用',
-}
 </script>
 <template>
   <Sheet :open="!!device" @update:open="(value) => !value && $emit('close')"
@@ -46,14 +35,14 @@ const reasons: Record<NonNullable<Binding['stopReason']>, string> = {
         </p>
         <p v-if="loading && !loaded" class="text-muted-foreground">正在加载绑定…</p>
         <p v-else-if="loaded && !bindings.length" class="text-muted-foreground">
-          这台模拟器没有绑定。
+          这台设备没有绑定。
         </p>
         <article v-for="b in bindings" :key="b.id" class="space-y-3 rounded-xl border p-4">
           <div class="flex items-start gap-3">
             <div class="min-w-0">
               <h3 class="flex flex-wrap items-center gap-2 break-all font-semibold">
                 {{ b.platformCode }} · {{ b.accountLabel }}
-                <WebChannelBadge v-if="isWebBinding(b)" /><AppChannelBadge v-else />
+                <ChannelBadge :channel="isWebBinding(b) ? 'web' : 'app'" />
               </h3>
               <span class="text-xs text-muted-foreground">{{
                 b.approvalPending ? '待批准' : b.status === 'active' ? '可用' : '已停止'
@@ -71,7 +60,7 @@ const reasons: Record<NonNullable<Binding['stopReason']>, string> = {
             >
           </div>
           <p v-if="b.stopReason" class="text-sm">
-            {{ b.approvalPending ? '等待管理员批准' : reasons[b.stopReason]
+            {{ b.approvalPending ? '等待管理员批准' : stopReasonText(b)
             }}<span class="text-muted-foreground">
               · 已停止 {{ durationSince(b.stoppedAt, now) }}</span
             >

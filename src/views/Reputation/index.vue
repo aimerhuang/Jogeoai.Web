@@ -11,9 +11,8 @@ import ReputationHeatmap from './components/ReputationHeatmap.vue'
 import ReputationKpis from './components/ReputationKpis.vue'
 import SentimentFactors from './components/SentimentFactors.vue'
 import SentimentTrend from './components/SentimentTrend.vue'
-import { modelGroupOf } from '@/utils/modelGroup'
-import { resolveModelName } from '@/utils/modelName'
 import {
+  platformLabel,
   platformLabels,
   platformOptions,
   toAnswerQuery,
@@ -34,7 +33,7 @@ const promptSource = computed(() => ({
   error: prompts.error.value,
 }))
 
-// 平台（卡片、热力图列、分线的单位）= 已启用目标 ∪ 响应中的平台；显示名同一模型多条时按采集方式加后缀。
+// 平台（卡片、热力图列、分线的单位）= 已启用平台 ∪ 响应中的平台，每个平台一项。
 const platforms = computed(() => {
   const observed = summary.value
     ? [...summary.value.platforms, ...summary.value.platformsWithoutData]
@@ -42,25 +41,19 @@ const platforms = computed(() => {
   return platformOptions(targets.data.value ?? [], observed)
 })
 const labels = computed(() => platformLabels(platforms.value))
-// 模型筛选的选项：平台按模型合并，每个模型只出现一次；所选但不在其中的模型由模型控件补上。
-const engineSource = computed(() => {
-  const seen = new Map<
-    string,
-    { value: string; label: string; group: ReturnType<typeof modelGroupOf> }
-  >()
-  for (const item of platforms.value)
-    if (!seen.has(item.engine))
-      seen.set(item.engine, {
-        value: item.engine,
-        label: resolveModelName(item.engine, item.displayName),
-        group: modelGroupOf(item.engine, item.provider),
-      })
-  return {
-    data: targets.data.value || summary.value ? [...seen.values()] : undefined,
-    loading: targets.loading.value && !targets.data.value,
-    error: targets.error.value,
-  }
-})
+// 模型筛选与卡片、热力图同一组平台；所选但不在其中的模型由模型控件补上。
+const engineSource = computed(() => ({
+  data:
+    targets.data.value || summary.value
+      ? platforms.value.map(({ platformKey, group }) => ({
+          value: platformKey,
+          label: platformLabel(labels.value, platformKey),
+          group,
+        }))
+      : undefined,
+  loading: targets.loading.value && !targets.data.value,
+  error: targets.error.value,
+}))
 
 const noEligible = computed(
   () => !!summary.value && toCount(summary.value.metrics.eligibleAnswers) === 0,

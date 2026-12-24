@@ -28,7 +28,9 @@ const roundTimes = useMonitoringRoundTimes()
 
 <template>
   <Sheet :open="open" @update:open="(value) => !value && emit('close')">
-    <SheetContent class="w-full gap-0 overflow-y-auto data-[side=right]:sm:max-w-2xl">
+    <SheetContent
+      class="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-2xl"
+    >
       <SheetHeader class="border-b pr-12">
         <SheetTitle>逾期未生成时隙的计划</SheetTitle>
         <SheetDescription>
@@ -74,7 +76,8 @@ const roundTimes = useMonitoringRoundTimes()
                 {{ item.name }}
               </p>
             </div>
-            <div class="text-right text-xs tabular-nums">
+            <!-- 窄屏会换到下一行，此时左对齐。 -->
+            <div class="text-xs tabular-nums sm:text-right">
               <p class="font-medium text-rose-700">
                 已逾期 {{ formatDuration(item.overdueSeconds) }}
               </p>

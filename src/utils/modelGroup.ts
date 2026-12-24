@@ -134,22 +134,3 @@ export function engineSelection(
   const picked = choices.filter((choice) => checked.includes(choice.value))
   return picked.length === choices.length ? [] : picked.map((choice) => choice.value)
 }
-
-const APP_PROVIDER = 'app_collector'
-const APP_CAPTURE_MODE = 'app'
-const WEB_PROVIDER = 'web_collector'
-
-/**
- * 采集方式的对外名称（不暴露接入方代码与设备等采集手段）：App 采集为「App」，国内大模型网页端（web_collector）为「网页端」，
- * 官方接口（captureMode = api）为「官方接口」，其余（含旧桌面网页采集）为「其他」；两者都为空时返回空串。
- */
-export function collectionMethodLabel(
-  provider: string | null | undefined,
-  captureMode: string | null | undefined,
-): string {
-  if (!provider && !captureMode) return ''
-  if (provider === APP_PROVIDER || captureMode === APP_CAPTURE_MODE) return 'App'
-  if (provider === WEB_PROVIDER) return '网页端'
-  if (captureMode === 'api') return '官方接口'
-  return '其他'
-}
